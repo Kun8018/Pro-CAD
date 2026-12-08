@@ -1,5 +1,5 @@
 """
-L2: dynamic B-rep measurement channel of the spec-grounded verifier.
+VerdictCAD — L2 dynamic B-rep measurement channel of the spec-grounded verifier.
 
 The L1/AST channel (spec_verifier.py) checks numeric literals WITHOUT executing
 the program, so it cannot catch "correct values, wrong operations" — a hole that

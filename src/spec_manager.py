@@ -1,5 +1,5 @@
 """
-Spec Manager agent.
+VerdictCAD — Spec Manager agent (spec-grounded verification layer extending ProCAD).
 
 Replaces the Clarifier's single free-text `standardized_prompt` hand-off with a
 structured design specification (feature graph) where every parameter carries a
@@ -298,14 +298,18 @@ def merge_specs(base: Dict[str, Any], incoming: Dict[str, Any],
                 # same value, stronger provenance — upgrade the tag
                 f["parameters"][name] = new_entry
 
-    # union of constraints by (subject, kind, target)
+    # union of constraints by (subject, kind, target); JSON key stays
+    # hashable even when the teacher emits a list/dict in one of the fields
+    def _constraint_key(c):
+        return json.dumps(
+            [c.get("subject"), c.get("kind"), c.get("target")],
+            sort_keys=True, default=str, ensure_ascii=False)
+
     existing = {
-        (c.get("subject"), c.get("kind"), c.get("target")): c
-        for c in out.get("constraints", [])
+        _constraint_key(c): c for c in out.get("constraints", [])
     }
     for c in incoming.get("constraints", []):
-        key = (c.get("subject"), c.get("kind"), c.get("target"))
-        existing[key] = c
+        existing[_constraint_key(c)] = c
     out["constraints"] = list(existing.values())
     return out
 

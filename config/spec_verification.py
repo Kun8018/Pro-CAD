@@ -1,5 +1,5 @@
 """
-Prompt for the spec-grounded Verifier's LLM semantic channel
+VerdictCAD — prompt for the spec-grounded Verifier's LLM semantic channel
 (src/spec_verifier.py::verify_with_llm).
 
 The verifier sees ONLY the structured specification (with provenance) and the

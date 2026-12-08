@@ -1,5 +1,5 @@
 """
-Closed-loop routing: turn verifier verdicts into a single action.
+VerdictCAD — closed-loop routing: turn verifier verdicts into a single action.
 
 The deterministic core of the loop in THIRD_AGENT_IDEA.md section 3 / the paper's
 "routing by failure type". It decides, per sample, what to do after the

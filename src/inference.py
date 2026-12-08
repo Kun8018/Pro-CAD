@@ -204,7 +204,11 @@ class LLM:
             request_params['max_completion_tokens'] = model_config['max_completion_tokens']
         elif 'max_tokens' in model_config:
             request_params['max_tokens'] = model_config['max_tokens']
-        
+
+        # Provider-specific fields (e.g. Volc Ark `thinking`) via extra_body
+        if model_config.get('extra_body'):
+            request_params['extra_body'] = model_config['extra_body']
+
         # Filter out transformer-specific kwargs that don't work with API
         api_kwargs = {k: v for k, v in kwargs.items() 
                       if k not in ['max_new_tokens', 'do_sample', 'pad_token_id', 'max_tokens', 'max_completion_tokens']}
@@ -321,7 +325,9 @@ class LLM:
                 request_params['max_completion_tokens'] = model_config['max_completion_tokens']
             elif 'max_tokens' in model_config:
                 request_params['max_tokens'] = model_config['max_tokens']
-            
+            if model_config.get('extra_body'):
+                request_params['extra_body'] = model_config['extra_body']
+
             for attempt in range(max_retries):
                 try:
                     response = await async_client.chat.completions.create(**request_params)

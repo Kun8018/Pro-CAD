@@ -1,5 +1,5 @@
 """
-Prompts for the Spec Manager agent (src/spec_manager.py).
+VerdictCAD — prompts for the Spec Manager agent (src/spec_manager.py).
 
 The Spec Manager replaces the Clarifier's single free-text `standardized_prompt`
 handoff with a structured design specification: a feature graph in which every

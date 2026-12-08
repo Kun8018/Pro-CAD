@@ -1,5 +1,5 @@
 """
-Prompt for the spec-fidelity probe (probe_spec_fidelity.py).
+VerdictCAD — prompt for the spec-fidelity probe (probe_spec_fidelity.py).
 
 Audits the information hand-off between the Clarifier and the Coder in ProCAD:
 original prompt (+ Q&A answers)  ->  standardized_prompt  ->  generated code.

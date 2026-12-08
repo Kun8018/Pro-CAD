@@ -1,5 +1,5 @@
 """
-Spec-grounded Verifier.
+VerdictCAD — L1 spec-grounded Verifier (static AST channel).
 
 Unlike a geometric/visual self-check (CADCodeVerify-style), this verifier aligns
 the generated CadQuery code back to the STRUCTURED SPEC produced by the Spec

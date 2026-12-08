@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build SFT data for a Qwen Spec Manager (teacher distillation + canonical labels).
+VerdictCAD — build SFT data for a Qwen Spec Manager (teacher distillation + canonical labels).
 
 Design (see training/SPEC_MANAGER_TRAINING.md):
 
@@ -21,7 +21,7 @@ Usage:
     python to_sft_spec_manager.py \
         --train_json dataset/selected_misleading_samples_train \
         --improved_json dataset/improved.json \
-        --output training/data/spec_manager_sft.json
+        --output training/data/spec_manager_sft.jsonl
 
 Requires an API-backed teacher (config/config.yaml + OPENAI_API_KEY).
 Progress is written incrementally; re-running skips finished uids.
@@ -31,6 +31,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Tuple
@@ -113,6 +114,21 @@ def preserved_wrong_value(spec_orig_idx: Dict[str, List[float]],
     extracted what was written, not what it thinks the part should be."""
     ok, _ = covers_all_values(spec_orig_idx, spec1_idx)
     return not ok
+
+
+_ID_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+
+
+def questions_grounded(questions: List[str], spec: Dict[str, Any]) -> bool:
+    """Every snake_case feature id named in a question must exist in the spec
+    shown to the model (guards against misaligned / hallucinated questions)."""
+    ids = {f.get("id") for f in spec.get("features", [])}
+    return all(i in ids for q in questions for i in _ID_RE.findall(q))
+
+
+def question_leaks_value(q: str) -> bool:
+    """Questions about unresolved fields must not embed numbers (yes/no leak)."""
+    return bool(re.search(r"\d", q))
 
 
 def update_took_effect(spec1: Dict[str, Any], spec2: Dict[str, Any]) -> bool:
@@ -265,13 +281,21 @@ def generate(samples: List[Dict[str, Any]], clean_samples: List[Dict[str, Any]],
         if prepared:
             r_upd = batch_call([
                 sm.update_messages(spec1, qa_text, u)
-                for _, spec1, _, qa_text, u in prepared
+                for _, spec1, _, qa_text, _, u in prepared
             ])
             q_msgs = [sm.questions_messages(spec1, u, max_questions=5)
                       for _, spec1, _, _, _, u in prepared if u]
             r_q = batch_call(q_msgs, tokens=512) if q_msgs else []
+            # align question responses to prepared index (fixes label misalignment
+            # when some samples are filtered before their question is consumed)
+            q_by_pi, _k = {}, 0
+            for pi_, (_s, _s1, _so, _qa, _gq, u_) in enumerate(prepared):
+                if u_:
+                    q_by_pi[pi_] = r_q[_k] if _k < len(r_q) else None
+                    _k += 1
+        else:
+            q_by_pi = {}
 
-        qi = 0
         for pi, (s, spec1, spec_orig, qa_text, gt_questions, unresolved1) in enumerate(prepared):
             uid = s.get("uid")
             upd = sm.parse_spec(r_upd[pi])
@@ -313,12 +337,17 @@ def generate(samples: List[Dict[str, Any]], clean_samples: List[Dict[str, Any]],
 
             # questions record (E3), only when the spec has unresolved fields
             if unresolved1:
-                qs = sm.parse_questions(r_q[qi]) if qi < len(r_q) else []
-                qi += 1
-                if not qs:
+                raw_q = q_by_pi.get(pi)
+                qs = sm.parse_questions(raw_q) if raw_q else []
+                if (not qs or not questions_grounded(qs, spec1)
+                        or any(question_leaks_value(q) for q in qs)):
+                    reject_reasons["teacher_questions_replaced"] += 1
                     qs = template_questions(unresolved1, max_questions=5)
                 if len(qs) > len(unresolved1) + max_questions_tol:
                     qs = qs[:len(unresolved1) + max_questions_tol]
+                if not qs or not questions_grounded(qs, spec1):
+                    reject_reasons["questions_ungrounded"] += 1
+                    continue
                 flush_record({
                     "uid": uid, "kind": "misleading", "skill": "questions",
                     "config_name": s.get("config_name"), "k": s.get("k"),

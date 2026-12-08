@@ -1,5 +1,5 @@
 """
-Spec-fidelity probe for the ProCAD Clarifier -> Coder hand-off.
+VerdictCAD spec-fidelity probe for the ProCAD Clarifier -> Coder hand-off.
 
 Motivation
 ----------
