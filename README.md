@@ -17,6 +17,82 @@ Pre-trained checkpoints and data are released on Hugging Face:
 
 ---
 
+# 🔎 VerdictCAD — spec-grounded verification layer (research extension)
+
+**VerdictCAD** is the research track in this fork: a *verify-after-you-draw*
+layer built **on top of** ProCAD, not a replacement. ProCAD's Clarifier and
+Coder remain exactly as upstream; VerdictCAD adds a structured,
+provenance-tagged specification, a two-channel spec-grounded verifier, and a
+closed-loop router that turns verifier verdicts into the next agent action.
+
+> **ProCAD** resolves ambiguity *before* code synthesis — *clarify before you
+> draw*. **VerdictCAD** judges the result *after* synthesis against the
+> confirmed specification and routes failures back into the loop — *verify
+> after you draw*.
+
+## Architecture
+
+```
+ user prompt
+     │
+     ▼
+ Clarifier (ProCAD) ── targeted Q&A ──► simulated user
+     │
+     ▼
+ Spec Manager ── structured spec: a feature graph in which every value
+     │            carries provenance (user-stated / answer-confirmed /
+     │            agent-assumed / inferred)
+     ▼
+ Coder (ProCAD) ── CadQuery program
+     │
+     ▼
+ Spec-grounded Verifier
+   ├─ L1 (src/spec_verifier.py)      static AST check, no execution:
+   │                                  V1 confirmed value missing,
+   │                                  V2 unsupported literal,
+   │                                  V3 agent-assumed field used
+   └─ L2 (src/spec_verifier_l2.py)   executes the program and measures the
+                                      B-rep (bbox, volume, topology, cyl.
+                                      radii): catches "value right, op wrong"
+     │
+     ▼
+ Loop router (src/spec_loop.py) ── REGENERATE (field-level diagnostic to the
+     │                              Coder) / RECLARIFY (another Spec Manager
+     │                              question) / ACCEPT, capped by LoopBudget
+     └──────────────► feedback into the next round
+```
+
+## What VerdictCAD adds
+
+| Component | File | Role |
+|---|---|---|
+| Spec Manager | `src/spec_manager.py` | Provenance-tagged feature graph replacing the free-text `standardized_prompt` hand-off; deterministic merge/conflict kernel plus LLM extraction |
+| Verifier L1 (AST) | `src/spec_verifier.py` | Field-by-field code-vs-spec check by static analysis — no GPU, no GT mesh, no execution |
+| Verifier L2 (B-rep) | `src/spec_verifier_l2.py` | Executes the CadQuery program and compares measured geometry back to spec fields; cadquery is imported lazily |
+| Loop router | `src/spec_loop.py` | Pure routing core (`REGENERATE` / `RECLARIFY` / `ACCEPT`) with `LoopBudget`; LLM-backed re-invocation stays in `pipeline.py` |
+| Spec-fidelity probe | `probe_spec_fidelity.py` | Audits the original ProCAD Clarifier→Coder hand-off (dropped / unsupported / carryover), deterministic and LLM channels |
+| Provenance back-projection | `src/spec_provenance.py` + `annotate_spec_provenance.py` | Reconstructs four-class provenance for the construction-spec dataset from its interaction fields; pure functions, offline tests and `--validate` against `what_changed`/answers |
+| Spec Manager SFT | `to_sft_spec_manager.py` | Teacher-distillation data with deterministic-kernel canonical labels (see `training/SPEC_MANAGER_TRAINING.md`) |
+| Companion visual analysis | `paper/` | Verify-then-diagnose visualization method over the same per-field verdicts |
+
+Design docs: `THIRD_AGENT_IDEA.md` (research route and routing rules),
+`JUDGE_AMBIGUITY_RESOLUTION.md` (evaluation protocol),
+`CONTRIBUTIONS_AND_WORKLOAD.md`, and `CADFACTORY_AND_SPEC_DESIGN.md`.
+Running instructions and pipeline flags are in the
+*Spec Manager + spec-grounded Verifier* section below.
+
+## Relationship to ProCAD
+
+VerdictCAD is a research extension of
+[`BoYuanVisionary/Pro-CAD`](https://github.com/BoYuanVisionary/Pro-CAD)
+(ICML 2026). All original ProCAD code, checkpoints and data remain usable
+unchanged; the VerdictCAD additions are the `spec_*` modules in `src/`, the
+probe and SFT scripts, the `spec_*` configs, and the `--use-spec-manager`
+pipeline path. If you use this fork, cite the ProCAD paper (see
+[Citation](#citation)) alongside any VerdictCAD publication.
+
+---
+
 ## Installation
 
 ProCAD ships with an [Apptainer](https://apptainer.org/) definition file (`cad-agent.def`) that pins the exact runtime used in the paper.
@@ -41,7 +117,8 @@ cp config/config.yaml.example config/config.yaml
 export OPENAI_API_KEY=sk-...
 export ANTHROPIC_API_KEY=sk-ant-...
 export OPENROUTER_API_KEY=sk-or-...
-```ss
+```
+
 ### Environment variables
 
 | Variable | Used by | Default |
@@ -105,9 +182,9 @@ python probe_spec_fidelity.py --results_dir ./clarification_results
 python probe_spec_fidelity.py --results_dir ./clarification_results --with-llm
 ```
 
-### Spec Manager + spec-grounded Verifier (third-agent research track)
+### VerdictCAD: running the Spec Manager + spec-grounded Verifier track
 
-`THIRD_AGENT_IDEA.md` documents the motivation and research design. In short: the Clarifier → Coder hand-off is a single free-text `standardized_prompt` — an information bottleneck with no execution-time feedback loop. Two additional agents address it:
+`THIRD_AGENT_IDEA.md` documents the motivation and research design. In short: the Clarifier → Coder hand-off is a single free-text `standardized_prompt` — an information bottleneck with no execution-time feedback loop. The VerdictCAD components address it:
 
 3. **Spec Manager** (`src/spec_manager.py`) — replaces the free-text hand-off with a structured feature graph where **every value carries provenance**: `user-stated`, `answer-confirmed`, `agent-assumed`, or `inferred`. Clarification answers override carried-over wrong values by provenance rank; extra question rounds are driven only by unresolved (missing/assumed) fields.
 4. **Spec-grounded Verifier** (`src/spec_verifier.py`) — aligns the generated CadQuery code back to the spec field by field via static AST analysis (no code execution, no GT mesh): dropped confirmed values, unsupported invented literals, and unconfirmed assumed values — the last are routed back to the Clarifier rather than patched in the code.
@@ -127,23 +204,34 @@ python pipeline.py \
   --use-spec-manager --spec-no-provenance
 ```
 
-Flags: `--use-spec-manager`, `--spec-no-provenance` (ablation), `--spec-extra-rounds N` (default 1), `--spec-manager-model`. Each result stores `step3_spec` (structured spec), `spec_resolutions` (machine-readable change log), `spec_unresolved_remaining`, and `step5_verification` (per-field verdicts + `reclarify_request`). The Clarifier's original `standardized_prompt` is preserved as `step3_clarifier_standardized_prompt` for A/B comparison. The deterministic logic (merge, provenance, unresolved detection, hand-off rendering, code verification) has 34 offline tests, no API key needed:
+Flags: `--use-spec-manager`, `--spec-no-provenance` (ablation), `--spec-extra-rounds N` (default 1), `--spec-manager-model`. Each result stores `step3_spec` (structured spec), `spec_resolutions` (machine-readable change log), `spec_unresolved_remaining`, and `step5_verification` (per-field verdicts + `reclarify_request`). The Clarifier's original `standardized_prompt` is preserved as `step3_clarifier_standardized_prompt` for A/B comparison.
+
+**L2 B-rep channel and closed-loop routing.** When code generation runs, Step 5 automatically combines the L1 AST verdicts with L2 B-rep measurements (`src/spec_verifier_l2.py`: bounding box, volume, topology, cylindrical radii) and feeds the combined result to the deterministic router in `src/spec_loop.py`. The router returns one of `REGENERATE` (a confirmed value was dropped/altered or the measured geometry disagrees — the Coder is re-run with a field-level diagnostic from `build_regeneration_diagnostic`), `RECLARIFY` (an `agent-assumed` field was realized — the Spec Manager asks another question), or `ACCEPT`; a `LoopBudget` caps interventions per sample. Results additionally store `step5_verification_l1` and `step5_verification_l2`. On machines without cadquery, L2 degrades gracefully to a `B_REP_UNAVAILABLE` result instead of failing.
+
+**Tests and SFT.** The deterministic logic (merge, provenance, unresolved detection, hand-off rendering, L1/L2 verification, routing, probe parsing) has 64 offline tests across five files — no API key and no CAD stack needed:
 
 ```bash
 python tests/test_spec_manager.py
 python tests/test_spec_verifier.py
+python tests/test_spec_verifier_l2.py
+python tests/test_spec_loop.py
+python tests/test_probe_spec_fidelity.py
 ```
+
+To distill the prompt-based Spec Manager into an open Qwen model, `to_sft_spec_manager.py` builds the SFT set (labels canonicalized through the deterministic kernel, not teacher raw outputs); see `training/SPEC_MANAGER_TRAINING.md` and the two configs `training/configs/qwen2-5_full_sft_spec_manager.yaml` (full fine-tune) and `qwen2-5_qlora_spec_manager.yaml` (12 GB QLoRA).
 
 ## Training
 
 SFT uses [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory). See `training/README.md` for setup (install LLaMA-Factory, then copy the ProCAD data + configs from `training/`).
 
-Two configs are provided:s
+Four configs are provided:
 
 | Config | Role |
 |---|---|
 | `training/configs/qwen2-5_full_sft.yaml` | **Coder** — CadQuery code generation |
 | `training/configs/qwen2-5_full_sft_misleading.yaml` | **Clarifier** — misleading-prompt detection + clarifying questions |
+| `training/configs/qwen2-5_full_sft_spec_manager.yaml` | **VerdictCAD — Spec Manager**, full fine-tune |
+| `training/configs/qwen2-5_qlora_spec_manager.yaml` | **VerdictCAD — Spec Manager**, QLoRA for 12 GB GPUs |
 
 Released checkpoints: [**BBexist/ProCAD-coder**](https://huggingface.co/BBexist/ProCAD-coder) · [**BBexist/ProCAD-clarifier**](https://huggingface.co/BBexist/ProCAD-clarifier).
 
@@ -161,6 +249,9 @@ Released checkpoints: [**BBexist/ProCAD-coder**](https://huggingface.co/BBexist/
 | `check_leakage.py` | Detect raw-code leakage in modified prompts |
 | `to_sft.py` | Convert misleading samples to SFT conversation format |
 | `analyze_results.py` | Success rate, Chamfer stats, question-quality / ambiguity-resolution judges |
+| `probe_spec_fidelity.py` | **VerdictCAD.** Audit the Clarifier→Coder hand-off (dropped / unsupported / carryover), deterministic + LLM channels |
+| `annotate_spec_provenance.py` | **VerdictCAD.** Attach `spec_provenance` (four-class tags) to a spec dataset; `--report --validate` |
+| `to_sft_spec_manager.py` | **VerdictCAD.** Build canonicalized SFT data for the Qwen Spec Manager |
 
 ### `config/`
 
@@ -175,8 +266,9 @@ Released checkpoints: [**BBexist/ProCAD-coder**](https://huggingface.co/BBexist/
 | `direct_conflict_same_feature_two_values.py` | Few-shot examples — conflicting values |
 | `prompt_comparison.py` | GPT-based description comparison |
 | `prompt_verification.py` | Description ↔ code consistency check |
-| `spec_manager.py` | Spec Manager prompts: schema, provenance rules, extract/update/questions |
-| `spec_verification.py` | Spec-grounded Verifier LLM judge prompt (semantic channel) |
+| `spec_manager.py` | **VerdictCAD.** Spec Manager prompts: schema, provenance rules, extract/update/questions |
+| `spec_verification.py` | **VerdictCAD.** Spec-grounded Verifier LLM judge prompt (semantic channel) |
+| `spec_fidelity_audit.py` | **VerdictCAD.** Fact-level judge prompt for `probe_spec_fidelity.py` |
 | `prompts.py` | General CAD code-generation prompt |
 
 ### `src/`
@@ -184,8 +276,11 @@ Released checkpoints: [**BBexist/ProCAD-coder**](https://huggingface.co/BBexist/
 | File | Purpose |
 |---|---|
 | `ask_agent.py` | `AskAgent` — detects ambiguity, generates clarifying questions |
-| `spec_manager.py` | **Spec Manager** — structured, provenance-tagged feature graph; unresolved-field-driven questions; Coder hand-off rendering (with/without provenance ablation) |
-| `spec_verifier.py` | **Spec-grounded Verifier** — static AST check of CadQuery code against spec fields; routes unconfirmed defaults back to the Clarifier |
+| `spec_manager.py` | **VerdictCAD — Spec Manager.** Structured, provenance-tagged feature graph; unresolved-field-driven questions; Coder hand-off rendering (with/without provenance ablation) |
+| `spec_verifier.py` | **VerdictCAD — Verifier L1 (AST).** Static AST check of CadQuery code against spec fields (V1/V2/V3); no execution, no GT mesh |
+| `spec_verifier_l2.py` | **VerdictCAD — Verifier L2 (B-rep).** Executes the program and measures bbox/volume/topology/radii back against the spec; pure comparison kernel, lazy cadquery import |
+| `spec_loop.py` | **VerdictCAD — loop router.** Deterministic REGENERATE/RECLARIFY/ACCEPT routing plus `LoopBudget` and field-level regeneration diagnostics |
+| `spec_provenance.py` | **VerdictCAD — provenance back-projection.** Pure rules turning interaction fields into user-stated/answer-confirmed/agent-assumed/inferred tags on construction-spec numbers |
 | `inference.py` | Unified LLM wrapper (OpenAI-compatible API or local HF transformer) |
 | `evaluation.py` | Chamfer distance, judge F1/precision/recall for question quality |
 | `mesh_utils.py` | STL loading, point-cloud sampling, CadQuery → mesh |

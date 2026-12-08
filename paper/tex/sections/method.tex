@@ -38,8 +38,15 @@ overrides an earlier (possibly wrong) statement; a default filled by the
 system is the least trustworthy and must never silently overwrite either.
 
 \paragraph{Deterministic kernel.}
-All operations that must be \emph{correct} are implemented as pure functions
-without any LLM call:
+Structured output from small models is itself unreliable: in open
+attribute-value extraction, JSON parses far more robustly than YAML or XML,
+and parseability falls with open-ended prompts, smaller models, and longer
+outputs, failing most often through unquoted unit- and ratio-bearing values
+such as \texttt{128/68} or \texttt{300mg}
+\cite{neveditsin2025parseability}---precisely the strings that populate CAD
+dimensions (\texttt{10\,mm}, \texttt{R5}, \texttt{M6}). We therefore choose
+JSON and implement every operation that must be \emph{correct} as a pure
+function without any LLM call:
 (i)~\texttt{normalize}, which coerces arbitrary model output into the
 canonical schema---invalid provenance tags are demoted to
 \textsc{agent-assumed}, bare values are wrapped into parameter entries, and

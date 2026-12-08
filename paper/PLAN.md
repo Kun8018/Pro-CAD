@@ -41,6 +41,7 @@ Hausdorff/成功率）证明代理信号与几何正确相关。必须报告"spe
 | CADCodeVerify (ICLR'25) | 无 | 代码 + 渲染图 | VLM 自问自答（无锚点视觉自检） | verify→改代码 | 推理时无；验证主观 |
 | Treellis (UIST'26) | 无 | 几何装配树 AML（给人编辑） | 无（32/50 可编辑） | 人在环手动编辑 | 无 |
 | CAD-Editor (ICML'25) | 无 | locate-then-infill 编辑 | 重建指标 | 编辑（无澄清） | GT |
+| CAD-Factory (SIGGRAPH'26) | 无（缺失参数靠补全） | 层级程序表示（结构/参数分离） | 执行校验（结构有效 + 几何可行） | editor-renderer 视觉精修 | 无 |
 | **Ours** | **主动、多轮、按需** | **带来源溯源的意图 spec** | **AST+B-rep 对 spec 客观核对** | **V3→再澄清 / V1,V2→带诊断重生成** | **推理时无；离线用 GT 仅做评测** |
 
 ## 4. 方法组成（与代码对应）

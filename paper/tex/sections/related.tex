@@ -103,6 +103,26 @@ human in the loop. The two are complementary downstream: a
 provenance-tagged specification is a natural authoring layer for an editable
 assembly tree.
 
+A second, architecturally closer line of work is CAD-Factory
+\cite{cadfactory}, which formulates CAD generation as \emph{structured program
+synthesis} over a learnable hierarchical program representation that
+disentangles structural topology from parameter instantiation, and decomposes
+generation into a manager (plans the program hierarchy), a programmer
+(instantiates symbolic and numerical parameters), and a reviewer (an execution
+module enforcing structural validity and geometric feasibility), closed by an
+editor--renderer loop for visual, part-aware refinement. Its shape---structured
+representation, a manager/programmer/reviewer split, and execution-based
+checking---is the closest prior to ours. Two differences separate us. First,
+its representation carries \emph{no provenance}: it records which parameters
+exist, not where each value came from, so a system-filled default and a
+user-stated requirement are indistinguishable downstream. Second, its reviewer
+checks \emph{feasibility} rather than \emph{conformance}: whether the program
+builds valid, self-consistent geometry, not whether it realizes the values the
+user actually confirmed. And where CAD-Factory responds to parameter-free
+descriptions by \emph{completing} them, we respond by \emph{asking},
+surfacing the missing value as a clarification question instead of silently
+instantiating it.
+
 \subsection{Verifying and repairing generated programs}
 \label{sec:related:verify}
 
@@ -197,6 +217,7 @@ clarification or regeneration by failure type.
     CADFit / StepCAD \cite{cadfit,stepcad} & -- & executable programs & kernel/IoU vs.\ target & search & \emph{yes (recon.\ input)} \\
     CAD-Editor / FlexCAD \cite{cadeditor,flexcad} & -- & editable text & -- & partial edits & -- \\
     Treellis \cite{treellis} & -- & assembly tree (humans) & -- & human edits & no \\
+    CAD-Factory \cite{cadfactory} & -- & hierarchical program & execution (feasibility) & editor-renderer & no \\
     \textbf{Ours} & \textbf{on-demand, multi-round} & \textbf{provenance spec} & \textbf{AST + B-rep vs.\ spec} & \textbf{by failure type} & \textbf{no} \\
     \bottomrule
   \end{tabular}%

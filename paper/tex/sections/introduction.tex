@@ -98,11 +98,19 @@ The central conceptual move is a separation the current literature conflates:
 \emph{specification fidelity} (does the program realize what the user
 confirmed?) from \emph{geometric similarity} (does the output resemble a
 reference mesh?). Similarity needs ground truth and is available only in
-evaluation; fidelity can be measured every time the system runs. Treellis
-gives humans an editable geometric tree after generation; we give the agents a
-grounded, traceable intent graph before generation and the means to check it
-afterward---making an editable tree for people and a verified specification
-for agents natural complements rather than competitors.
+evaluation; fidelity can be measured every time the system runs. Structured
+intermediate representations are now common---CAD-Factory's hierarchical
+program \cite{cadfactory}, ArtisanCAD's CAD-IR \cite{artisancad}, and
+Treellis's assembly tree \cite{treellis}---yet none of them records
+\emph{where a value came from}, asks rather than silently completes when a
+value is missing, or checks whether the program realizes what the user
+\emph{confirmed} rather than whether it merely builds feasible geometry. We
+are not adding another structured representation; we are answering the
+question these representations leave open. Treellis gives humans an editable
+geometric tree after generation; we give the agents a grounded, traceable
+intent graph before generation and the means to check it afterward---making an
+editable tree for people and a verified specification for agents natural
+complements rather than competitors.
 
 \begin{figure}[t]
   \centering

@@ -65,6 +65,22 @@ text-to-CAD 领域基本没人做，比单纯 verifier 新。核心是把扁平�
 **风险**：审稿人可能说"这就是 scratchpad / memory module，不是 agent"。
 要成立必须：(1) 有可测量的独立增益（Chamfer、信息丢失率、提问轮次）；(2) 消融掉"换种结构化 prompt 也能实现"的解释（对照：同样的 JSON schema，但无溯源、无主动行为）。
 
+#### 结构化输出的"可解析性"本身是设计对象（Neveditsin et al., 2025）
+
+把交接物从自然语言升级为结构化 spec，隐含一个前提：**spec JSON 能被下游确定性消费者（Coder 的 schema 校验、Verifier 的 AST 核对）无人工修正地解析**。这条可靠性此前被当成默认成立的工程细节，但 Neveditsin et al.（ACL SRW 2025，《Evaluating Structured Output Robustness of Small Language Models for Open Attribute-Value Extraction from Clinical Notes》，本地 `~/Downloads/2025.acl-srw.19.pdf`）对 SLM 结构化输出的系统评测证明它本身就是个可量化、会显著失效的对象，正好回应上面的"工程性"质疑：
+
+- **格式**：JSON 的 parseability 一致显著高于 YAML/XML（McNemar, p≪0.05）——我们选 JSON 有依据，不是顺手。
+- **prompt 收窄是全文最大效应**（Cramér V=0.42，targeted vs open 可差数十个百分点）：对应我们两处设计——固定 schema + 7 条规则（`config/spec_manager.py`）、`unresolved_fields` 驱动只问未确认字段。
+- **模型越小越脆**（V=0.11）：目标模型 Qwen2.5-7B 正处小模型区，防御不能只靠 prompt，必须有确定性内核兜底（`normalize_spec` / `merge_specs` 已承担此角色）。
+- **主导失效模式**：无限重复（小模型尤甚）+ 未加引号的数值/单位/比值（`128/68`、`300mg`）。后者与 CAD 尺寸（`M6`、`R5`、`10 mm` 内嵌单位、分数）高度同构。
+
+由此落成四条**设计决策**（1–3 已编码或待加固，4 待定；实现可后置）：
+
+1. **值序列化规范**：参数值必须是裸数值、单位单独成字段（schema 已规定 `{"value": <number>, "unit": "mm"}`），`normalize_spec` 统一换算 mm——但防御层目前不修"单位/分数内嵌"（`_as_mm` 的 `float()` 会静默返回 None），需补齐。
+2. **解析恢复必须可观测，不许静默**：`_parse_json_object` 的 fence→brace-slice 降级链要记录走了哪条路径；`extract_spec` 失败返回 `empty_spec()` 必须带显式计数，否则"从空 spec 出发"和"真没给值"不可区分。
+3. **parseability 上报为一阶指标**：直接复用论文的 ρ(D)=n_v/|D|，与 Chamfer、信息丢失率并列，回答"LLM 抽取实际产出可解析 spec 的比例"。
+4. **整段重生成 vs 最小增量更新（待定）**：论文显示输出越长 parseability 越差，而 `UPDATE_SPEC_USER_TEMPLATE` 目前每轮要求"output the full updated JSON object"（为保稳定 id）。可考虑最小 patch 模式、失败退回整段重生成——与"保稳定 id"直接冲突，是真正需要取舍的设计点。
+
 ---
 
 ## 3. 确定的研究路线：Spec Manager 为核心，Verifier 作为消费者

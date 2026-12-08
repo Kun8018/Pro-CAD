@@ -93,11 +93,18 @@ The central conceptual move is a separation the current literature conflates:
 *specification fidelity* (does the program realize what the user confirmed?)
 from *geometric similarity* (does the output resemble a reference mesh?).
 Similarity needs ground truth and is available only in evaluation; fidelity can
-be measured every time the system runs. Treellis gives humans an editable
-geometric tree after generation; we give the agents a grounded, traceable
-intent graph before generation and the means to check it afterward, making the
-two views—an editable tree for people, a verified specification for agents—
-natural complements rather than competitors.
+be measured every time the system runs. Structured intermediate representations
+are now common—CAD-Factory's hierarchical program [@cadfactory], ArtisanCAD's
+CAD-IR [@artisancad], and Treellis's assembly tree [@treellis]—yet none of them
+records *where a value came from*, asks rather than silently completes when a
+value is missing, or checks whether the program realizes what the user
+*confirmed* rather than whether it merely builds feasible geometry. We are not
+adding another structured representation; we are answering the question these
+representations leave open. Treellis gives humans an editable geometric tree
+after generation; we give the agents a grounded, traceable intent graph before
+generation and the means to check it afterward, making the two views—an editable
+tree for people, a verified specification for agents—natural complements rather
+than competitors.
 
 ---
 
@@ -112,7 +119,9 @@ natural complements rather than competitors.
 5. 论点 + 三个技术构件（与 claim 表一一对应）。
 6. 开源模型可复现（挡"靠 gpt-4o-mini"的质疑）。
 7. 结果段全部占位，按 C1–C7 顺序预告。
-8. 概念贡献：fidelity vs similarity 的区分；与 Treellis 的互补定位。
+8. 概念贡献：fidelity vs similarity 的区分；对结构化表示簇（CAD-Factory /
+   ArtisanCAD / Treellis）的否定性定位——"我们不是又一个结构化表示，而是
+   回答它们都没回答的问题"；与 Treellis 的互补定位。
 
 ### 待确认
 
