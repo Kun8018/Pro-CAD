@@ -108,8 +108,13 @@ Hausdorff/成功率）证明代理信号与几何正确相关。必须报告"spe
 - [x] probe LLM 通道 rows 对齐 bug 修复；`spec_no_provenance` 消融解耦
 - [x] 闭环路由核心（`src/spec_loop.py` route/诊断/LoopBudget）+ 单测；
       pipeline Step5 已接 L1+L2 合并 + route + 诊断
-- [ ] 闭环**重调用**接线：route=regenerate → 用诊断再调 coder；
-      route=reclarify → 再走一轮 Q&A（C5 端到端）
+- [x] 闭环**重调用**接线（2026-12-01，`--loop-max-rounds`，默认 0=开环）：
+      route=regenerate → 字段诊断再调 Coder + 再验证（GPU-only 机即可跑，
+      无需 API）；route=reclarify → answer 模型+Spec Manager 再走一轮 Q&A
+      后重生成；codegen-only 机上 re-clarify 记为 `pending_reclarify` 交回
+      API 机。首遍结果保留，尝试记入 `step6_loop_attempts`，单测
+      `tests/test_spec_loop_invocation.py`。待办：批次级 summary 输出
+      accept/regenerate/reclarify 计数与 first-pass vs final CD。
 - [ ] SFT 数据生成 → 全参训练 → C7 对照
 - [ ] 噪声用户实验（C6，User Simulator 加 novice/confused persona）
 - [ ] 人工金标准：~100 条缺陷标注 + verifier 裁决抽检

@@ -89,3 +89,13 @@ torchelastic_*/
 
 # local data-generation venv
 .venv-datagen/
+
+# Local HF data / model weights
+/dataset/ProCAD-Spec/
+/models/
+
+# keep small eval scripts/results despite the saves/ ignore above
+!saves/eval_scripts/
+!saves/eval_scripts/**
+!saves/eval_results/
+!saves/eval_results/**

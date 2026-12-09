@@ -74,32 +74,37 @@ class LLM:
         device: str = "auto",
         torch_dtype: str = "auto",
         trust_remote_code: bool = True,
+        load_in_4bit: bool = False,
     ):
         """
         Initialize LLM instance.
-        
+
         Args:
             model_name: Model name (API model name or HuggingFace model path)
             config_path: Path to config.yaml (for API inference)
             device: Device for transformer model ("auto", "cuda", "cpu")
             torch_dtype: Torch dtype for transformer model
             trust_remote_code: Whether to trust remote code for transformer model
+            load_in_4bit: Load transformer weights in 4-bit NF4 (bitsandbytes).
+                Required to fit a 7B model (~5 GB weights) on a 10 GB GPU such
+                as the RTX 3080. Ignored for API models.
         """
         self.model_name = model_name
         self.config_path = config_path
         # Check if model is in config (API) or use keyword detection
         self.use_api = _model_in_config(model_name, config_path) or self._is_api_model(model_name)
-        
+
         # API-specific
         self.config = None
         self.client = None
-        
+
         # Transformer-specific
         self.model = None
         self.tokenizer = None
         self.device = device
         self.torch_dtype = torch_dtype
         self.trust_remote_code = trust_remote_code
+        self.load_in_4bit = load_in_4bit
         
         # Load model/client
         if self.use_api:
@@ -144,6 +149,22 @@ class LLM:
             "float32": torch.float32,
         }
         torch_dtype = dtype_map.get(self.torch_dtype, "auto")
+
+        # 4-bit NF4 quantization (bitsandbytes) — makes 7B models fit ~10 GB.
+        quantization_config = None
+        if self.load_in_4bit:
+            from transformers import BitsAndBytesConfig
+            compute_dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported()
+                            else torch.float16)
+            quantization_config = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=compute_dtype,
+            )
+            device = "auto"  # bitsandbytes requires managed device placement
+            if torch_dtype == "auto":
+                torch_dtype = compute_dtype
         
         # AutoTokenizer.from_pretrained() automatically handles:
         # - HuggingFace model names (downloads from hub)
@@ -160,7 +181,8 @@ class LLM:
             self.model_name,
             device_map=self.device,
             torch_dtype=torch_dtype,
-            trust_remote_code=self.trust_remote_code
+            trust_remote_code=self.trust_remote_code,
+            quantization_config=quantization_config,
         )
     
     def inference(

@@ -164,6 +164,29 @@ python pipeline.py \
   --skip-codegen
 ```
 
+### Two-machine workflow: text on a laptop, codegen on a GPU box
+
+The Clarifier / answer / judge stages need API keys but no GPU; the local Coder needs a GPU but no API key. Split them across machines:
+
+```bash
+# machine A (API key, CPU): Steps 1-3 only
+python pipeline.py --json_path dataset/selected_misleading_samples_test \
+  --output_dir ./clarification_results_textonly --skip-codegen
+#   copy that directory to the GPU machine (rsync / git-lfs / scp)
+
+# machine B (GPU, no API key): consumes the text output, loads ONLY the Coder
+python pipeline.py \
+  --resume-codegen-from ./clarification_results_textonly \
+  --output_dir ./clarification_results_full \
+  --load-4bit --batch_size 4 --inference_batch_size 2
+```
+
+`--resume-codegen-from DIR` reads the prior `clarification_batch_*.json`, runs Step 4 (codegen + Chamfer) and Step 5 (deterministic L1+L2 verification, including rows that carry `step3_spec`), and writes new batch files. It is itself resumable: rows already present in `--output_dir` are skipped. `--load-4bit` loads the 7B Coder in NF4 (~5 GB weights) for 10–12 GB GPUs.
+
+`--loop-max-rounds N` (default 0 = open loop) closes the loop after Step 5: `regenerate` routes get one diagnostic-fed re-generation (works on a GPU-only box), `reclarify` routes get one extra answer+Spec-Manager round then regenerate (needs API models; codegen-only runs mark them `pending_reclarify`). First-pass results are preserved; attempts land in `step6_loop_attempts`.
+
+Quick GPU sanity check without any API/GT: `python smoke_gpu.py --load-4bit --n 3` (loads the Coder, generates and executes code, reports VRAM).
+
 ### Spec-fidelity probe
 
 `probe_spec_fidelity.py` audits the single hand-off between the two agents — the `standardized_prompt` the Coder receives — against the ground-truth information set (original prompt + Q&A answers). It reports three defect classes per sample, grouped by misleading type:

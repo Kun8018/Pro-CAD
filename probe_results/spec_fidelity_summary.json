@@ -1,0 +1,163 @@
+{
+  "results_dir": "/home/amdin/Pro-CAD/saves/eval_results/test80_spec_sft_noprov",
+  "n_loaded": 80,
+  "n_audited": 80,
+  "numeric": {
+    "dropped": {
+      "ALL": {
+        "n_samples": 80,
+        "samples_with_defect": 72,
+        "sample_defect_rate": 0.9,
+        "total_source_facts": 183,
+        "total_defects": 150,
+        "fact_defect_rate": 0.8197,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 15,
+        "sample_defect_rate": 0.75,
+        "total_source_facts": 36,
+        "total_defects": 30,
+        "fact_defect_rate": 0.8333,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 19,
+        "sample_defect_rate": 0.95,
+        "total_source_facts": 53,
+        "total_defects": 41,
+        "fact_defect_rate": 0.7736,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 19,
+        "sample_defect_rate": 0.95,
+        "total_source_facts": 38,
+        "total_defects": 34,
+        "fact_defect_rate": 0.8947,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 19,
+        "sample_defect_rate": 0.95,
+        "total_source_facts": 56,
+        "total_defects": 45,
+        "fact_defect_rate": 0.8036,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      }
+    },
+    "unsupported": {
+      "ALL": {
+        "n_samples": 80,
+        "samples_with_defect": 75,
+        "sample_defect_rate": 0.9375,
+        "total_source_facts": 183,
+        "total_defects": 353,
+        "fact_defect_rate": 1.929,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 19,
+        "sample_defect_rate": 0.95,
+        "total_source_facts": 36,
+        "total_defects": 79,
+        "fact_defect_rate": 2.1944,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 18,
+        "sample_defect_rate": 0.9,
+        "total_source_facts": 53,
+        "total_defects": 98,
+        "fact_defect_rate": 1.8491,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 18,
+        "sample_defect_rate": 0.9,
+        "total_source_facts": 38,
+        "total_defects": 78,
+        "fact_defect_rate": 2.0526,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 20,
+        "sample_defect_rate": 1.0,
+        "total_source_facts": 56,
+        "total_defects": 98,
+        "fact_defect_rate": 1.75,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      }
+    },
+    "carryover": {
+      "ALL": {
+        "n_samples": 80,
+        "samples_with_defect": 6,
+        "sample_defect_rate": 0.075,
+        "total_source_facts": 183,
+        "total_defects": 8,
+        "fact_defect_rate": 0.0437,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 0,
+        "sample_defect_rate": 0.0,
+        "total_source_facts": 36,
+        "total_defects": 0,
+        "fact_defect_rate": 0.0,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "conflict_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 3,
+        "sample_defect_rate": 0.15,
+        "total_source_facts": 53,
+        "total_defects": 4,
+        "fact_defect_rate": 0.0755,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k1": {
+        "n_samples": 20,
+        "samples_with_defect": 1,
+        "sample_defect_rate": 0.05,
+        "total_source_facts": 38,
+        "total_defects": 1,
+        "fact_defect_rate": 0.0263,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      },
+      "underspec_k2": {
+        "n_samples": 20,
+        "samples_with_defect": 2,
+        "sample_defect_rate": 0.1,
+        "total_source_facts": 56,
+        "total_defects": 3,
+        "fact_defect_rate": 0.0536,
+        "mean_cd_defective": null,
+        "mean_cd_clean": null
+      }
+    }
+  }
+}

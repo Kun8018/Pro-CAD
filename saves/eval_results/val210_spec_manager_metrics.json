@@ -1,0 +1,33 @@
+{
+  "total_turns": 247,
+  "strict_json_ok": 216,
+  "parsed_json_ok": 216,
+  "by_skill": {
+    "E1_extract": {
+      "n": 198,
+      "json_ok": 171
+    },
+    "E3_questions": {
+      "n": 12,
+      "json_ok": 12
+    },
+    "E2_update": {
+      "n": 37,
+      "json_ok": 33
+    }
+  },
+  "total_params_checked": 2070,
+  "illegal_sources": 0,
+  "e1_param_recall_hits": 1021,
+  "e1_param_recall_total": 1772,
+  "e1_source_exact_hits": 998,
+  "e2_merged_param_hits": 300,
+  "e2_merged_param_total": 302,
+  "e2_confirmed_hits": 47,
+  "e2_confirmed_total": 50,
+  "e3_clean_zero_q_ok": 0,
+  "e3_clean_total": 0,
+  "e3_mis_count_exact": 12,
+  "e3_mis_nonempty": 12,
+  "e3_mis_total": 12
+}

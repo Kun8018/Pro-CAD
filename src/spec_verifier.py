@@ -48,11 +48,12 @@ _STRUCTURAL_NUMBERS = {0.0, 1.0, -1.0, 2.0, 90.0, 180.0, 270.0, 360.0, 45.0,
 
 # Call attribute names whose arguments are dimensional (mm) values.
 _DIMENSIONAL_CALLS = {
-    "box", "circle", "extrude", "rect", "sphere", "cylinder", "circle",
-    "fillet", "chamfer", "moveTo", "lineTo", "spline", "close", "hLine",
-    "vLine", "threePointArc", "sagittaArc", "tangentArc", "radiusArc",
-    "offset", "workplane", "center", "hole", "cboreHole", "cskHole",
-    "pushPoints", "polarArray", "polarLocations", "rarray", "rect",
+    "Workplane", "workplane", "box", "circle", "extrude", "rect", "sphere",
+    "cylinder", "fillet", "chamfer", "moveTo", "lineTo", "spline", "close",
+    "hLine", "vLine", "threePointArc", "sagittaArc", "tangentArc", "radiusArc",
+    "segment", "arc", "polygon", "ellipse", "slot2D",
+    "offset", "center", "hole", "cboreHole", "cskHole",
+    "pushPoints", "polarArray", "polarLocations", "rarray",
     "split", "thickness", "shell", "wedge", "loft", "revolve",
 }
 
@@ -81,6 +82,20 @@ class _LiteralCollector(ast.NodeVisitor):
         self._call_stack: List[str] = []
         # name -> literal value for `x = 10; box(x, ...)` resolution
         self._bindings: Dict[str, float] = {}
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
+        if isinstance(node.op, (ast.USub, ast.UAdd)) and isinstance(node.operand, ast.Constant) \
+                and not isinstance(node.operand.value, bool) \
+                and isinstance(node.operand.value, (int, float)):
+            val = -float(node.operand.value) if isinstance(node.op, ast.USub) else float(node.operand.value)
+            self.all_literals.add(val)
+            self.all_literals.add(abs(val))
+            if self._call_stack:
+                call_name, kw = self._call_stack[-1]
+                if call_name in _DIMENSIONAL_CALLS and kw not in _NONDIM_KW:
+                    self.literals.append((val, call_name, kw))
+            return
+        self.generic_visit(node)
 
     def visit_Constant(self, node: ast.Constant) -> None:
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
@@ -176,6 +191,18 @@ def _numbers_close(a: float, b: float) -> bool:
     return abs(a - b) <= max(1e-3, 0.005 * max(abs(a), abs(b)))
 
 
+def _extract_nested_numbers(val: Any) -> List[float]:
+    out: List[float] = []
+    if isinstance(val, bool):
+        return out
+    if isinstance(val, (int, float)):
+        out.append(float(val))
+    elif isinstance(val, (list, tuple)):
+        for x in val:
+            out.extend(_extract_nested_numbers(x))
+    return out
+
+
 def _spec_numeric_values(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     """All numeric parameter values in the spec, with provenance."""
     out = []
@@ -189,6 +216,14 @@ def _spec_numeric_values(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "source": entry.get("source"),
                     "unit": entry.get("unit") or spec.get("unit", "mm"),
                 })
+            elif isinstance(entry, dict) and isinstance(entry.get("value"), (list, tuple)):
+                for nv in _extract_nested_numbers(entry.get("value")):
+                    out.append({
+                        "feature_id": f["id"], "feature_type": f["type"],
+                        "param": name, "value": nv,
+                        "source": entry.get("source"),
+                        "unit": entry.get("unit") or spec.get("unit", "mm"),
+                    })
     return out
 
 
@@ -243,6 +278,8 @@ def verify_code_against_spec(spec: Dict[str, Any], code: str,
         def _grounded(lit: float) -> bool:
             if _numbers_close(field["value"], lit):
                 return True
+            if field["value"] >= 0 and _numbers_close(field["value"], abs(lit)):
+                return True
             # radius <-> diameter duality (circle() takes radius; hole() takes
             # diameter), applied only to literals in radial call contexts
             if field["param"] in ("radius", "diameter") and radial_pool:
@@ -280,7 +317,7 @@ def verify_code_against_spec(spec: Dict[str, Any], code: str,
     for value, call_name, where in parsed["literals"]:
         if value in _STRUCTURAL_NUMBERS or abs(value) < 1e-9:
             continue
-        if any(_numbers_close(value, sv) for sv in spec_values):
+        if any(_numbers_close(value, sv) or _numbers_close(abs(value), abs(sv)) for sv in spec_values):
             continue
         # radius/diameter duality applies ONLY to radial call contexts
         # (circle/hole/...); a plate length must not be grounded by 2*length.

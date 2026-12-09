@@ -7,6 +7,7 @@ Handles early stopping when samples are skipped (not misleading, no questions, e
 
 import json
 import os
+import sys
 import glob
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -192,7 +193,10 @@ class ParallelClarificationPipeline:
         use_spec_manager: bool = False,
         spec_no_provenance: bool = False,
         spec_extra_rounds: int = 1,
-        spec_manager_model: Optional[str] = None
+        spec_manager_model: Optional[str] = None,
+        codegen_only: bool = False,
+        load_4bit: bool = False,
+        loop_max_rounds: int = 0
     ):
         """Initialize the pipeline with models for each stage.
 
@@ -213,16 +217,26 @@ class ParallelClarificationPipeline:
             spec_extra_rounds: Max extra clarification rounds the Spec Manager
                 may trigger for unresolved (missing/agent-assumed) fields.
             spec_manager_model: Model backing the Spec Manager (API model).
+            codegen_only: If True, load ONLY the local Coder — used by
+                --resume-codegen-from on a machine without API keys; the
+                Clarifier, answer model and Spec Manager are never constructed.
+            load_4bit: Load the local Coder in 4-bit NF4 (bitsandbytes) so a
+                7B model fits a 10 GB GPU (e.g. RTX 3080).
         """
         print("Initializing Parallel Clarification Pipeline...")
 
-        # Stage 1 & 3: ClarifyAgent (detect misleading + generate questions + generate corrected description)
-        print(f"  Loading ClarifyAgent: {clarify_agent_model}")
-        self.clarify_agent = AskAgent(model_name=clarify_agent_model)
+        if codegen_only:
+            print("  codegen_only=True: Clarifier / Answer / Spec Manager not loaded")
+            self.clarify_agent = None
+            self.answer_llm = None
+        else:
+            # Stage 1 & 3: ClarifyAgent (detect misleading + questions + corrected description)
+            print(f"  Loading ClarifyAgent: {clarify_agent_model}")
+            self.clarify_agent = AskAgent(model_name=clarify_agent_model)
 
-        # Stage 2: Answer questions
-        print(f"  Loading Answer Model: {answer_model}")
-        self.answer_llm = LLM(model_name=answer_model)
+            # Stage 2: Answer questions
+            print(f"  Loading Answer Model: {answer_model}")
+            self.answer_llm = LLM(model_name=answer_model)
 
         # Stage 4: Code generation (skipped in text-only mode)
         self.skip_codegen = skip_codegen
@@ -231,8 +245,18 @@ class ParallelClarificationPipeline:
                   "(pipeline stops after the corrected description)")
             self.code_gen_llm = None
         else:
-            print(f"  Loading Code Gen Model: {code_gen_model}")
-            self.code_gen_llm = LLM(model_name=code_gen_model)
+            print(f"  Loading Code Gen Model: {code_gen_model}"
+                  f"{' (4-bit NF4)' if load_4bit else ''}")
+            self.code_gen_llm = LLM(model_name=code_gen_model, load_in_4bit=load_4bit)
+
+        self.load_4bit = load_4bit
+        # Closed loop: max verifier-driven interventions per sample (0 = off,
+        # reproducing the open-loop E1/E2 conditions).
+        self.loop_max_rounds = loop_max_rounds
+        # In codegen-only resume mode, Step 5 is driven by per-row step3_spec,
+        # not by a Spec Manager LLM (verification itself is deterministic).
+        if codegen_only:
+            self.use_spec_manager = False
 
         # Spec Manager (third agent) — lazily initialized only when enabled
         self.use_spec_manager = use_spec_manager
@@ -464,61 +488,95 @@ class ParallelClarificationPipeline:
                         "chamfer_distance": None,
                         "error": "code generation skipped (--skip-codegen)"
                     }
+        else:
+            self._run_codegen_and_verify(results, samples, active_indices, verbose)
 
-        elif active_indices:
-            if verbose:
-                print(f"\nStep 4: Batch generating code for {len(active_indices)} samples...")
-            
-            step4_messages_list = []
-            step4_indices = []
-            
-            for i in active_indices:
-                standardized_prompt = results[i].get("_standardized_prompt")
-                original_prompt = samples[i].get("original_prompt")
-                
-                # Check if standardized matches original
-                if standardized_prompt and standardized_prompt.strip() == original_prompt.strip():
-                    # Skip code generation, use original_cd
-                    results[i]["evaluation"] = {
-                        "success": True,
-                        "chamfer_distance": samples[i].get("original_cd"),
-                        "quality": "N/A"
-                    }
-                    results[i]["step4_code"] = None
-                    results[i]["step4_code_extracted"] = None
-                elif standardized_prompt:
-                    # Generate code
-                    messages = [
-                        {"role": "system", "content": CODE_GENERATION_SYSTEM_PROMPT},
-                        {"role": "user", "content": CODE_GENERATION_USER_PROMPT_TEMPLATE.format(description=standardized_prompt)}
-                    ]
-                    step4_messages_list.append(messages)
-                    step4_indices.append(i)
-            
-            # Batch inference for step4
-            if step4_messages_list:
-                step4_responses = self.code_gen_llm.batch_inference(
-                    step4_messages_list,
-                    batch_size=self.batch_size,
-                    max_new_tokens=4096
-                )
-                
-                # Store step4 results and evaluate
-                for idx, (response, orig_idx) in enumerate(zip(step4_responses, step4_indices)):
-                    results[orig_idx]["step4_code"] = response
-                    results[orig_idx]["step4_code_extracted"] = extract_code(response)
+        # Set evaluation_original and evaluation_misleading from JSON
+        for i, result in enumerate(results):
+            sample = samples[i]
+            result["evaluation_original"] = {
+                "success": True,
+                "chamfer_distance": sample.get("original_cd"),
+                "quality": "N/A"
+            }
+            result["evaluation_misleading"] = {
+                "success": sample.get("misleading_success", False),
+                "chamfer_distance": sample.get("misleading_cd"),
+                "quality": "N/A"
+            }
 
-                    # Evaluate code
-                    uid = results[orig_idx]["uid"]
-                    eval_result = evaluate_code(results[orig_idx]["step4_code_extracted"], uid)
-                    results[orig_idx]["evaluation"] = eval_result
+        return results
+
+    def _run_codegen_and_verify(
+        self,
+        results: List[Dict],
+        samples: List[Dict],
+        active_indices: List[int],
+        verbose: bool = True
+    ) -> None:
+        """Steps 4-5: local Coder generation + Chamfer eval, then (when a
+        structured spec exists) L1+L2 spec-grounded verification with route and
+        regeneration diagnostic. Extracted as a method so the codegen-resume
+        mode (--resume-codegen-from) can run it on a prior --skip-codegen run
+        without any Clarifier/answer API calls."""
+        if not active_indices:
+            return
+        if verbose:
+            print(f"\nStep 4: Batch generating code for {len(active_indices)} samples...")
+
+        step4_messages_list = []
+        step4_indices = []
+
+        for i in active_indices:
+            standardized_prompt = results[i].get("_standardized_prompt")
+            original_prompt = samples[i].get("original_prompt")
+
+            # Check if standardized matches original
+            if standardized_prompt and original_prompt and \
+                    standardized_prompt.strip() == original_prompt.strip():
+                # Skip code generation, use original_cd
+                results[i]["evaluation"] = {
+                    "success": True,
+                    "chamfer_distance": samples[i].get("original_cd"),
+                    "quality": "N/A"
+                }
+                results[i]["step4_code"] = None
+                results[i]["step4_code_extracted"] = None
+            elif standardized_prompt:
+                # Generate code
+                messages = [
+                    {"role": "system", "content": CODE_GENERATION_SYSTEM_PROMPT},
+                    {"role": "user", "content": CODE_GENERATION_USER_PROMPT_TEMPLATE.format(description=standardized_prompt)}
+                ]
+                step4_messages_list.append(messages)
+                step4_indices.append(i)
+
+        # Batch inference for step4
+        if step4_messages_list:
+            step4_responses = self.code_gen_llm.batch_inference(
+                step4_messages_list,
+                batch_size=self.batch_size,
+                max_new_tokens=4096
+            )
+
+            # Store step4 results and evaluate
+            for idx, (response, orig_idx) in enumerate(zip(step4_responses, step4_indices)):
+                results[orig_idx]["step4_code"] = response
+                results[orig_idx]["step4_code_extracted"] = extract_code(response)
+
+                # Evaluate code
+                uid = results[orig_idx]["uid"]
+                eval_result = evaluate_code(results[orig_idx]["step4_code_extracted"], uid)
+                results[orig_idx]["evaluation"] = eval_result
 
         # Step 5 (optional): spec-grounded verification of the generated code.
         # Two channels: L1 (static AST, no execution) + L2 (dynamic B-rep, only
         # when code was actually generated). Failures are stored together with a
         # routing decision (regenerate vs re-clarify) and a field-level
-        # regeneration diagnostic.
-        if self.use_spec_manager and active_indices:
+        # regeneration diagnostic. Runs whenever rows carry a step3_spec —
+        # including rows loaded by --resume-codegen-from.
+        verify_indices = [i for i in active_indices if results[i].get("step3_spec")]
+        if verify_indices:
             from src.spec_verifier import (
                 verify_code_against_spec, build_reclarify_request,
             )
@@ -528,7 +586,7 @@ class ParallelClarificationPipeline:
             from src.spec_loop import (
                 route, build_regeneration_diagnostic,
             )
-            for i in active_indices:
+            for i in verify_indices:
                 spec = results[i].get("step3_spec")
                 code = results[i].get("step4_code_extracted")
                 if not spec or not code:
@@ -559,22 +617,159 @@ class ParallelClarificationPipeline:
                 results[i]["step5_verification"] = combined
                 results[i]["step5_verification_l1"] = l1
                 results[i]["step5_verification_l2"] = l2
-        
-        # Set evaluation_original and evaluation_misleading from JSON
-        for i, result in enumerate(results):
-            sample = samples[i]
-            result["evaluation_original"] = {
-                "success": True,
-                "chamfer_distance": sample.get("original_cd"),
-                "quality": "N/A"
-            }
-            result["evaluation_misleading"] = {
-                "success": sample.get("misleading_success", False),
-                "chamfer_distance": sample.get("misleading_cd"),
-                "quality": "N/A"
-            }
-        
-        return results
+
+        # Step 6 (optional, closed loop): verifier-routed interventions.
+        if self.loop_max_rounds > 0 and self.code_gen_llm is not None:
+            loop_indices = [i for i in verify_indices
+                            if results[i].get("step5_verification")]
+            if loop_indices:
+                if verbose:
+                    print(f"\nStep 6: closed loop for up to "
+                          f"{self.loop_max_rounds} round(s) on "
+                          f"{len(loop_indices)} verified samples")
+                self._run_closed_loop(results, samples, loop_indices, verbose)
+
+    @staticmethod
+    def _regenerate_messages(description: str, diagnostic: str) -> List[Dict]:
+        """Coder messages for a diagnostic-fed regeneration attempt."""
+        return [
+            {"role": "system", "content": CODE_GENERATION_SYSTEM_PROMPT},
+            {"role": "user", "content": CODE_GENERATION_USER_PROMPT_TEMPLATE.format(
+                description=description)},
+            {"role": "user", "content": diagnostic},
+        ]
+
+    def _verify_one(self, spec: Dict, code: str) -> Dict:
+        """L1+L2 verification of one candidate code; attaches route + diagnostic."""
+        from src.spec_verifier import verify_code_against_spec, build_reclarify_request
+        from src.spec_verifier_l2 import verify_b_rep_against_spec, measure_b_rep
+        from src.spec_loop import route, build_regeneration_diagnostic
+
+        l1 = verify_code_against_spec(spec, code)
+        l1["channel"] = "l1"
+        l1["reclarify_request"] = build_reclarify_request(l1)
+        l2_measurements = measure_b_rep(code)
+        l2 = verify_b_rep_against_spec(spec, l2_measurements)
+        l2["channel"] = "l2"
+        combined = {
+            "passed": bool(l1["passed"]) and l2["passed"] is not False,
+            "issues": l1["issues"] + l2["issues"],
+            "assumed_to_reclarify": l1["assumed_to_reclarify"],
+            "channel": "l1+l2",
+            "reclarify_request": l1["reclarify_request"],
+            "l2_measurements": l2_measurements,
+        }
+        combined["route"] = route(combined)
+        combined["regeneration_diagnostic"] = \
+            build_regeneration_diagnostic(combined, code)
+        return combined
+
+    def _run_closed_loop(self, results: List[Dict], samples: List[Dict],
+                         indices: List[int], verbose: bool) -> None:
+        """
+        Execute verifier-routed interventions (src/spec_loop.py):
+
+          route=regenerate -> diagnostic-fed second Coder call (works in
+                             codegen-only resume mode; no API needed)
+          route=reclarify  -> one extra Q&A round via answer model + Spec
+                             Manager, then regenerate (skipped in codegen-only
+                             mode and recorded as pending_reclarify)
+
+        First-pass outputs are preserved; attempts accumulate in
+        result['step6_loop_attempts'], and evaluation_final holds the best
+        post-intervention evaluation (first passing attempt, else last).
+        """
+        from src.spec_loop import ACCEPT, RECLARIFY, REGENERATE, LoopBudget
+        from src.spec_manager import render_for_coder
+        budget = LoopBudget(self.loop_max_rounds)
+
+        for i in indices:
+            result = results[i]
+            uid = result.get("uid") or samples[i].get("uid") or i
+            attempts = []
+            verification = result.get("step5_verification")
+            description = result.get("_standardized_prompt")
+            spec = result.get("step3_spec")
+
+            while budget.can_act(uid) and verification.get("route") != ACCEPT:
+                action = verification["route"]
+                budget.record(uid)
+                attempt: Dict[str, Any] = {"action": action, "round": len(attempts) + 1}
+
+                if action == REGENERATE:
+                    diagnostic = verification.get("regeneration_diagnostic") or \
+                        verification.get("reclarify_request")
+                    messages = self._regenerate_messages(description, diagnostic)
+                elif action == RECLARIFY:
+                    if self.answer_llm is None or self._spec_manager is None:
+                        # GPU-only machine: re-clarification must happen on the
+                        # API machine; leave a machine-readable marker.
+                        result["pending_reclarify"] = {
+                            "fields": verification.get("assumed_to_reclarify", []),
+                            "request": verification.get("reclarify_request"),
+                        }
+                        if verbose:
+                            print(f"  {uid}: re-clarify needed but answer model "
+                                  f"unavailable (codegen-only); marked pending")
+                        break
+                    # answer the verifier's question, update the spec, re-render
+                    sm = self._spec_manager
+                    request = verification["reclarify_request"]
+                    ans_messages = [{
+                        "role": "user",
+                        "content": ANSWER_QUESTIONS_PROMPT_TEMPLATE.format(
+                            original_prompt=samples[i].get("original_prompt"),
+                            misleading_prompt=(samples[i].get("misleading_description")
+                                               or samples[i].get("misleading_prompt")
+                                               or samples[i].get("original_prompt")),
+                            questions=request),
+                    }]
+                    answer = self.answer_llm.inference(ans_messages, max_new_tokens=1024)
+                    updated_spec, resolutions = sm.incorporate_qa(
+                        spec, f"Q: {request}\nA: {answer}")
+                    spec = updated_spec
+                    description = render_for_coder(
+                        spec, with_provenance=not self.spec_no_provenance)
+                    attempt["resolutions"] = resolutions
+                    messages = self._regenerate_messages(
+                        description,
+                        "Specification updated with the confirmed values; "
+                        "regenerate the part accordingly.")
+                else:
+                    break
+
+                response = self.code_gen_llm.inference(
+                    messages, max_new_tokens=4096, temperature=0.0)
+                code = extract_code(response)
+                evaluation = evaluate_code(
+                    code, samples[i].get("uid") or result.get("uid"))
+                re_verification = self._verify_one(spec, code) if spec else None
+
+                attempt.update({
+                    "code": code,
+                    "evaluation": evaluation,
+                    "route_before": action,
+                    "verification": re_verification,
+                })
+                attempts.append(attempt)
+                verification = re_verification or verification
+                if verbose:
+                    ok = evaluation.get("success")
+                    print(f"  {uid}: {action} -> success={ok}, "
+                          f"next_route={verification.get('route') if re_verification else 'n/a'}")
+
+            if attempts:
+                result["step6_loop_attempts"] = attempts
+                # first passing attempt wins; otherwise keep the last attempt
+                passing = [a for a in attempts
+                           if a["verification"] and a["verification"]["passed"]
+                           and a["evaluation"].get("success")]
+                chosen = passing[0] if passing else attempts[-1]
+                result["evaluation_final"] = chosen["evaluation"]
+                result["code_final"] = chosen["code"]
+                result["spec_final"] = spec
+                result["verification_final"] = chosen["verification"]
+                result["loop_actions"] = [a["action"] for a in attempts]
     
     def _run_spec_manager_stage(
         self,
@@ -746,6 +941,128 @@ class ParallelClarificationPipeline:
             result["evaluation"] = result["evaluation_misleading"]
 
 
+def _load_text_stage_rows(input_dir: str) -> List[Dict]:
+    """Load per-sample rows from a prior --skip-codegen run. Batch files take
+    precedence over aggregate files; (uid, k, config_name) dedups overlaps."""
+    patterns = ["clarification_batch_*.json", "all_results_parallel_*.json"]
+    files = []
+    for pat in patterns:
+        files.extend(glob.glob(os.path.join(input_dir, pat)))
+    seen, rows = set(), []
+    for path in sorted(set(files)):
+        with open(path, "r") as f:
+            data = json.load(f)
+        candidates = data.get("results", []) if isinstance(data, dict) else []
+        for r in candidates:
+            key = (r.get("uid"), r.get("k"), r.get("config_name"))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(r)
+    return rows
+
+
+def run_codegen_resume(
+    input_dir: str,
+    output_dir: str,
+    batch_size: int = 4,
+    inference_batch_size: int = 4,
+    code_gen_model: Optional[str] = None,
+    load_4bit: bool = False,
+    loop_max_rounds: int = 0,
+    verbose: bool = True,
+):
+    """
+    Continue a text-only run (--skip-codegen) on a GPU machine with NO API key.
+
+    Reads clarification_batch_*.json produced elsewhere (they already contain
+    `_standardized_prompt` and, if used, `step3_spec`), loads only the local
+    Coder, runs Step 4 (codegen + Chamfer) and Step 5 (deterministic L1+L2
+    spec-grounded verification) and writes batch files in the same shape into
+    output_dir. Rows already present in output_dir are skipped (resumable).
+    """
+    all_rows = _load_text_stage_rows(input_dir)
+    if not all_rows:
+        raise SystemExit(f"No clarification_* result files found under {input_dir}")
+
+    os.makedirs(output_dir, exist_ok=True)
+    done = load_processed_samples(output_dir)
+    todo = [r for r in all_rows
+            if (r.get("uid"), r.get("k"), r.get("config_name")) not in done]
+    if verbose:
+        print(f"Loaded {len(all_rows)} rows from {input_dir}; "
+              f"{len(todo)} pending, {len(all_rows) - len(todo)} already done")
+    if not todo:
+        return
+
+    pipeline = ParallelClarificationPipeline(
+        code_gen_model=code_gen_model or CODE_GEN_MODEL,
+        batch_size=inference_batch_size,
+        codegen_only=True,
+        load_4bit=load_4bit,
+        loop_max_rounds=loop_max_rounds,
+    )
+
+    existing = glob.glob(os.path.join(output_dir, "clarification_batch_*.json"))
+    start_batch_num = len(existing) + 1
+    n_generated = n_passthrough = 0
+
+    for batch_idx in range(0, len(todo), batch_size):
+        batch_rows = todo[batch_idx:batch_idx + batch_size]
+        batch_num = start_batch_num + (batch_idx // batch_size)
+
+        results = copy.deepcopy(batch_rows)
+        samples = [{
+            "uid": r.get("uid"),
+            "k": r.get("k"),
+            "config_name": r.get("config_name"),
+            "original_prompt": r.get("original_prompt"),
+            "original_cd": r.get("original_cd_from_json"),
+            "misleading_cd": r.get("misleading_cd_from_json"),
+            "misleading_success": (r.get("evaluation_misleading") or {}).get("success", False),
+        } for r in batch_rows]
+
+        active = [i for i, r in enumerate(results)
+                  if not r.get("skipped") and r.get("_standardized_prompt")]
+        try:
+            pipeline._run_codegen_and_verify(results, samples, active, verbose)
+            for i, result in enumerate(results):
+                result["evaluation_original"] = {
+                    "success": True,
+                    "chamfer_distance": samples[i].get("original_cd"),
+                    "quality": "N/A",
+                }
+                result["evaluation_misleading"] = {
+                    "success": samples[i].get("misleading_success", False),
+                    "chamfer_distance": samples[i].get("misleading_cd"),
+                    "quality": "N/A",
+                }
+            n_generated += len(active)
+            n_passthrough += len(results) - len(active)
+
+            out_file = os.path.join(output_dir, f"clarification_batch_{batch_num:04d}.json")
+            with open(out_file, "w") as f:
+                json.dump({
+                    "batch_number": batch_num,
+                    "timestamp": datetime.now().isoformat(),
+                    "count": len(results),
+                    "resumed_from": input_dir,
+                    "code_gen_model": code_gen_model or CODE_GEN_MODEL,
+                    "load_4bit": load_4bit,
+                    "results": results,
+                }, f, indent=2)
+            if verbose:
+                print(f"Saved batch {batch_num} -> {out_file}")
+        except Exception as e:
+            print(f"ERROR processing batch {batch_num}: {e}")
+            import traceback
+            traceback.print_exc()
+
+    if verbose:
+        print(f"\nDone. Generated code for {n_generated} rows; "
+              f"{n_passthrough} skipped/passthrough rows. Output: {output_dir}")
+
+
 def process_all_misleading_samples_parallel(
     json_path: str = DEFAULT_MISLEADING_JSON,
     output_dir: str = DEFAULT_OUTPUT_DIR,
@@ -762,6 +1079,8 @@ def process_all_misleading_samples_parallel(
     spec_no_provenance: bool = False,
     spec_extra_rounds: int = 1,
     spec_manager_model: Optional[str] = None,
+    load_4bit: bool = False,
+    loop_max_rounds: int = 0,
 ):
     """
     Process all misleading samples from JSON file in parallel batches.
@@ -855,9 +1174,11 @@ def process_all_misleading_samples_parallel(
         use_spec_manager=use_spec_manager,
         spec_no_provenance=spec_no_provenance,
         spec_extra_rounds=spec_extra_rounds,
-        spec_manager_model=spec_manager_model
+        spec_manager_model=spec_manager_model,
+        load_4bit=load_4bit,
+        loop_max_rounds=loop_max_rounds
     )
-    
+
     # Find starting batch number for resume
     existing_batches = glob.glob(os.path.join(output_dir, 'clarification_batch_*.json'))
     start_batch_num = len(existing_batches) + 1
@@ -1053,8 +1374,32 @@ if __name__ == "__main__":
                             "for unresolved fields (default: 1; 0 disables).")
     parser.add_argument("--spec-manager-model", type=str, default=None,
                        help=f"Model backing the Spec Manager (default: {SPEC_MANAGER_MODEL})")
+    parser.add_argument("--resume-codegen-from", type=str, default=None, metavar="DIR",
+                       help="Continue a prior --skip-codegen run: read its clarification_batch_*.json "
+                            "from DIR, load ONLY the local Coder (no Clarifier/answer API calls), "
+                            "run Step 4 codegen + Chamfer and Step 5 verification, write to --output_dir.")
+    parser.add_argument("--load-4bit", action="store_true",
+                       help="Load the local Coder in 4-bit NF4 (bitsandbytes); fits a 7B model "
+                            "on a 10 GB GPU (RTX 3080).")
+    parser.add_argument("--loop-max-rounds", type=int, default=0,
+                       help="Closed loop: max verifier-routed interventions per sample "
+                            "(0 = open loop, the default; 1 = one diagnostic regeneration "
+                            "or re-clarification after L1+L2 verification).")
 
     args = parser.parse_args()
+
+    if args.resume_codegen_from:
+        run_codegen_resume(
+            input_dir=args.resume_codegen_from,
+            output_dir=args.output_dir,
+            batch_size=args.batch_size,
+            inference_batch_size=args.inference_batch_size,
+            code_gen_model=args.code_model,
+            load_4bit=args.load_4bit,
+            loop_max_rounds=args.loop_max_rounds,
+            verbose=args.verbose,
+        )
+        sys.exit(0)
 
     process_all_misleading_samples_parallel(
         json_path=args.json_path,
@@ -1071,5 +1416,7 @@ if __name__ == "__main__":
         use_spec_manager=args.use_spec_manager,
         spec_no_provenance=args.spec_no_provenance,
         spec_extra_rounds=args.spec_extra_rounds,
-        spec_manager_model=args.spec_manager_model
+        spec_manager_model=args.spec_manager_model,
+        load_4bit=args.load_4bit,
+        loop_max_rounds=args.loop_max_rounds
     )

@@ -1,0 +1,13 @@
+### model
+model_name_or_path: /home/amdin/Pro-CAD/models/Qwen2.5-7B-Instruct
+adapter_name_or_path: /home/amdin/Pro-CAD/saves/qwen2_5-7b/qlora/sft_spec_manager
+template: qwen
+finetuning_type: lora
+trust_remote_code: true
+infer_dtype: bfloat16
+
+### export
+export_dir: /home/amdin/Pro-CAD/saves/spec_manager_merged
+export_size: 4
+export_device: cpu
+export_legacy_format: false

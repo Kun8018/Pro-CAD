@@ -1,0 +1,76 @@
+### model
+# RTX 3080 10 GB recipe (the stock qwen2-5_qlora_spec_manager.yaml targets 12 GB).
+# Differences: paged 8-bit Adam (optimizer states paged to host RAM), local
+# base-model path, held-out eval split, slightly longer save interval.
+# Train file is pre-filtered to complete-label records (seq <= cutoff_len) so
+# truncation can never cut an assistant JSON; see training/data preparation.
+model_name_or_path: /home/amdin/Pro-CAD/models/Qwen2.5-7B-Instruct
+trust_remote_code: true
+quantization_bit: 4
+enable_liger_kernel: true
+use_unsloth_gc: true
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: all
+# Note: LLaMA-Factory enables gradient checkpointing by default (disable_gradient_checkpointing: false);
+# omit HF Trainer's gradient_checkpointing: true so transformers 5.x does not pass every_n_layers.
+
+### dataset
+dataset_dir: /home/amdin/Pro-CAD/training/data
+dataset: spec_manager_sft
+eval_dataset: spec_manager_sft_val
+template: qwen
+cutoff_len: 4096           # 7.6% of records are longer and were filtered out
+preprocessing_num_workers: 8
+dataloader_num_workers: 2
+train_on_prompt: false
+mask_history: false
+
+### output
+output_dir: /home/amdin/Pro-CAD/saves/qwen2_5-7b/qlora/sft_spec_manager
+logging_steps: 10
+logging_first_step: true
+save_steps: 200
+save_total_limit: 3
+eval_strategy: steps
+eval_steps: 100
+per_device_eval_batch_size: 1
+prediction_loss_only: true
+use_liger_kernel: true
+plot_loss: true
+overwrite_output_dir: true
+save_only_model: false
+report_to: none
+
+### train
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+learning_rate: 1.0e-4
+num_train_epochs: 2.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+bf16: true
+optim: paged_adamw_8bit    # key change for the 10 GB card
+max_grad_norm: 1.0
+resume_from_checkpoint: null
+
+# If it still OOMs, in order: (1) cutoff_len 3072 (~17.6% records filtered),
+# (2) lora_rank 16 / lora_alpha 32. VRAM budget: 4-bit weights ~4.5 GB +
+# LoRA/adam ~1 GB + activations (seq 4096, grad ckpt) ~3-4 GB + context.
+
+# merge afterwards:
+#   conda activate llamafactory
+#   llamafactory-cli export \
+#     --model_name_or_path /home/amdin/Pro-CAD/models/Qwen2.5-7B-Instruct \
+#     --adapter_name_or_path /home/amdin/Pro-CAD/saves/qwen2_5-7b/qlora/sft_spec_manager \
+#     --template qwen --finetuning_type lora \
+#     --export_dir /home/amdin/Pro-CAD/saves/spec_manager_merged \
+#     --export_legacy_format false
+# then: python pipeline.py --use-spec-manager \
+#         --spec-manager-model /home/amdin/Pro-CAD/saves/spec_manager_merged
