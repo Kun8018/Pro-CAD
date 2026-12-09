@@ -15,8 +15,10 @@ import copy
 
 from src.inference import LLM
 from src.ask_agent import AskAgent
-from src.mesh_utils import cadquery_to_mesh, load_mesh_from_stl, normalize_mesh, mesh_to_pointcloud
-from src.evaluation import chamfer_distance
+
+# NOTE: mesh/Chamfer dependencies (cadquery, trimesh) are imported lazily inside
+# evaluate_code() so that --skip-codegen runs on machines without the CAD stack.
+
 from config.clarification import (
     ANSWER_QUESTIONS_PROMPT_TEMPLATE,
     CLARIFY_WITH_ANSWERS_PROMPT_TEMPLATE
@@ -42,6 +44,7 @@ GT_MESH_DIR = os.environ.get(
 CLARIFY_AGENT_MODEL = os.environ.get("CLARIFY_AGENT_MODEL", "gpt-4o-mini-2024-07-18")
 ANSWER_MODEL = os.environ.get("ANSWER_MODEL", "gpt-5-mini-2025-08-07")
 CODE_GEN_MODEL = os.environ.get("CODE_GEN_MODEL", "BBexist/ProCAD-coder")
+SPEC_MANAGER_MODEL = os.environ.get("SPEC_MANAGER_MODEL", "gpt-4o-mini-2024-07-18")
 
 
 # =============================================================================
@@ -62,6 +65,10 @@ def extract_code(response: str) -> str:
 
 def evaluate_code(code: str, uid: str, gt_mesh_dir: str = GT_MESH_DIR, n_points: int = 8192) -> Dict:
     """Evaluate generated CadQuery code against a ground-truth STL via Chamfer distance."""
+    # Lazy imports: the CAD stack is only needed when code is actually generated.
+    from src.mesh_utils import cadquery_to_mesh, load_mesh_from_stl, normalize_mesh, mesh_to_pointcloud
+    from src.evaluation import chamfer_distance
+
     result = {'success': False, 'chamfer_distance': None, 'error': None}
 
     gt_mesh_path = Path(gt_mesh_dir) / f"{uid}.stl"
@@ -180,23 +187,67 @@ class ParallelClarificationPipeline:
         clarify_agent_model: str = CLARIFY_AGENT_MODEL,
         answer_model: str = ANSWER_MODEL,
         code_gen_model: str = CODE_GEN_MODEL,
-        batch_size: int = 8
+        batch_size: int = 8,
+        skip_codegen: bool = False,
+        use_spec_manager: bool = False,
+        spec_no_provenance: bool = False,
+        spec_extra_rounds: int = 1,
+        spec_manager_model: Optional[str] = None
     ):
-        """Initialize the pipeline with models for each stage."""
+        """Initialize the pipeline with models for each stage.
+
+        Args:
+            skip_codegen: If True, run only Steps 1-3 (detect -> ask/answer ->
+                corrected description) and never load the local code-gen model.
+                No mesh / Chamfer evaluation is performed; this makes the
+                text-only stages runnable without a GPU.
+            use_spec_manager: If True, a Spec Manager builds a structured spec
+                (feature graph with per-field provenance) from the prompt + Q&A
+                and its rendering REPLACES the Clarifier's standardized_prompt
+                as the Coder hand-off. See THIRD_AGENT_IDEA.md.
+            spec_no_provenance: Ablation. Same JSON schema, but source tags are
+                stripped from the Coder hand-off ("structure without
+                provenance", E4). Decoupled from the question budget: extra
+                rounds are still driven by the internal spec and controlled by
+                spec_extra_rounds.
+            spec_extra_rounds: Max extra clarification rounds the Spec Manager
+                may trigger for unresolved (missing/agent-assumed) fields.
+            spec_manager_model: Model backing the Spec Manager (API model).
+        """
         print("Initializing Parallel Clarification Pipeline...")
-        
+
         # Stage 1 & 3: ClarifyAgent (detect misleading + generate questions + generate corrected description)
         print(f"  Loading ClarifyAgent: {clarify_agent_model}")
         self.clarify_agent = AskAgent(model_name=clarify_agent_model)
-        
+
         # Stage 2: Answer questions
         print(f"  Loading Answer Model: {answer_model}")
         self.answer_llm = LLM(model_name=answer_model)
-        
-        # Stage 4: Code generation
-        print(f"  Loading Code Gen Model: {code_gen_model}")
-        self.code_gen_llm = LLM(model_name=code_gen_model)
-        
+
+        # Stage 4: Code generation (skipped in text-only mode)
+        self.skip_codegen = skip_codegen
+        if skip_codegen:
+            print("  skip_codegen=True: Code Gen Model not loaded "
+                  "(pipeline stops after the corrected description)")
+            self.code_gen_llm = None
+        else:
+            print(f"  Loading Code Gen Model: {code_gen_model}")
+            self.code_gen_llm = LLM(model_name=code_gen_model)
+
+        # Spec Manager (third agent) — lazily initialized only when enabled
+        self.use_spec_manager = use_spec_manager
+        self.spec_no_provenance = spec_no_provenance
+        # Decoupled: spec_no_provenance only strips source tags from the Coder
+        # hand-off (E4 ablation). The extra-round question budget is an
+        # independent axis controlled by spec_extra_rounds alone (E2/E3/E4).
+        self.spec_extra_rounds = spec_extra_rounds
+        self.spec_manager_model = spec_manager_model or SPEC_MANAGER_MODEL
+        self._spec_manager = None
+        if use_spec_manager:
+            print(f"  Spec Manager: enabled (model={self.spec_manager_model}, "
+                  f"provenance={not spec_no_provenance}, "
+                  f"extra_rounds={self.spec_extra_rounds})")
+
         self.batch_size = batch_size
         print(f"  Batch size: {batch_size}")
         print("Pipeline initialized!")
@@ -394,8 +445,27 @@ class ParallelClarificationPipeline:
                     standardized_prompt = self._extract_standardized_prompt(response)
                     results[orig_idx]["_standardized_prompt"] = standardized_prompt
         
-        # Step 4: Batch generate code
-        if active_indices:
+        # Step 3.5 (optional third agent): Spec Manager replaces the free-text
+        # standardized_prompt with a structured, provenance-tagged spec.
+        if self.use_spec_manager and active_indices:
+            self._run_spec_manager_stage(
+                results, samples, active_indices, step1_analyses, verbose)
+
+        # Step 4: Batch generate code (skipped in text-only mode)
+        if active_indices and self.skip_codegen:
+            if verbose:
+                print(f"\nStep 4: SKIPPED (skip_codegen=True) for {len(active_indices)} samples")
+            for i in active_indices:
+                # standardized == original already handled above; everything else
+                # simply has no code/evaluation until a later --skip-codegen=False run.
+                if results[i].get("evaluation") is None:
+                    results[i]["evaluation"] = {
+                        "success": False,
+                        "chamfer_distance": None,
+                        "error": "code generation skipped (--skip-codegen)"
+                    }
+
+        elif active_indices:
             if verbose:
                 print(f"\nStep 4: Batch generating code for {len(active_indices)} samples...")
             
@@ -437,11 +507,58 @@ class ParallelClarificationPipeline:
                 for idx, (response, orig_idx) in enumerate(zip(step4_responses, step4_indices)):
                     results[orig_idx]["step4_code"] = response
                     results[orig_idx]["step4_code_extracted"] = extract_code(response)
-                    
+
                     # Evaluate code
                     uid = results[orig_idx]["uid"]
                     eval_result = evaluate_code(results[orig_idx]["step4_code_extracted"], uid)
                     results[orig_idx]["evaluation"] = eval_result
+
+        # Step 5 (optional): spec-grounded verification of the generated code.
+        # Two channels: L1 (static AST, no execution) + L2 (dynamic B-rep, only
+        # when code was actually generated). Failures are stored together with a
+        # routing decision (regenerate vs re-clarify) and a field-level
+        # regeneration diagnostic.
+        if self.use_spec_manager and active_indices:
+            from src.spec_verifier import (
+                verify_code_against_spec, build_reclarify_request,
+            )
+            from src.spec_verifier_l2 import (
+                verify_b_rep_against_spec, measure_b_rep,
+            )
+            from src.spec_loop import (
+                route, build_regeneration_diagnostic,
+            )
+            for i in active_indices:
+                spec = results[i].get("step3_spec")
+                code = results[i].get("step4_code_extracted")
+                if not spec or not code:
+                    continue
+
+                l1 = verify_code_against_spec(spec, code)
+                l1["channel"] = "l1"
+                l1["reclarify_request"] = build_reclarify_request(l1)
+
+                # L2 executes the code; only meaningful when codegen ran.
+                l2_measurements = measure_b_rep(code)
+                l2 = verify_b_rep_against_spec(spec, l2_measurements)
+                l2["channel"] = "l2"
+
+                combined_issues = l1["issues"] + l2["issues"]
+                combined = {
+                    "passed": bool(l1["passed"]) and l2["passed"] is not False,
+                    "issues": combined_issues,
+                    "assumed_to_reclarify": l1["assumed_to_reclarify"],
+                    "channel": "l1+l2",
+                    "reclarify_request": l1["reclarify_request"],
+                    "l2_measurements": l2_measurements,
+                }
+                combined["route"] = route(combined)
+                combined["regeneration_diagnostic"] = \
+                    build_regeneration_diagnostic(combined, code)
+
+                results[i]["step5_verification"] = combined
+                results[i]["step5_verification_l1"] = l1
+                results[i]["step5_verification_l2"] = l2
         
         # Set evaluation_original and evaluation_misleading from JSON
         for i, result in enumerate(results):
@@ -459,6 +576,139 @@ class ParallelClarificationPipeline:
         
         return results
     
+    def _run_spec_manager_stage(
+        self,
+        results: List[Dict],
+        samples: List[Dict],
+        active_indices: List[int],
+        step1_analyses: List[Dict],
+        verbose: bool = True
+    ) -> None:
+        """
+        Spec Manager stage (third agent).
+
+        1. Extract a structured spec from the (possibly misleading) prompt.
+        2. Merge the round-1 Clarifier Q&A answers (provenance-ranked;
+           answer-confirmed overrides carried-over wrong user-stated values).
+        3. Up to spec_extra_rounds additional rounds driven ONLY by unresolved
+           fields (missing / agent-assumed). Independent of provenance
+           stripping (spec_no_provenance), which only affects the hand-off.
+        4. Render the spec as the Coder hand-off, replacing _standardized_prompt.
+
+        Every artifact is stored on the result dict: step3_spec,
+        spec_resolutions (machine-readable change log), spec_questions per
+        extra round, spec_unresolved_remaining. The Clarifier's original
+        standardized_prompt is preserved for A/B comparison.
+        """
+        from src.spec_manager import (
+            SpecManager, empty_spec, merge_specs, render_for_coder,
+            unresolved_fields, template_questions,
+        )
+
+        if self._spec_manager is None:
+            self._spec_manager = SpecManager(model_name=self.spec_manager_model)
+        sm = self._spec_manager
+
+        def _misleading_of(i: int) -> str:
+            s = samples[i]
+            return (s.get("misleading_description") or s.get("misleading_prompt")
+                    or s.get("original_prompt"))
+
+        idxs = [i for i in active_indices if results[i].get("step2_answers")]
+        if not idxs:
+            return
+
+        # 1. Initial structured spec from the user input.
+        if verbose:
+            print(f"\nStep 3.5: Spec Manager extracting specs for {len(idxs)} samples...")
+        msgs_list = [sm.extract_messages(_misleading_of(i)) for i in idxs]
+        responses = sm.llm.batch_inference(
+            msgs_list, batch_size=self.batch_size,
+            max_new_tokens=2048, temperature=0)
+        specs = {}
+        for i, resp in zip(idxs, responses):
+            specs[i] = sm.parse_spec(resp) or empty_spec()
+
+        # 2. Merge the round-1 Q&A (same questions/answers as Steps 1-2).
+        def _round1_qa_text(i: int) -> str:
+            questions = step1_analyses[i].get("questions", [])
+            answers = results[i].get("step2_answers") or ""
+            q = "\n".join(f"Q{n+1}: {qq}" for n, qq in enumerate(questions))
+            return f"{q}\nA: {answers}".strip()
+
+        msgs_list = [sm.update_messages(specs[i], _round1_qa_text(i)) for i in idxs]
+        responses = sm.llm.batch_inference(
+            msgs_list, batch_size=self.batch_size,
+            max_new_tokens=2048, temperature=0)
+        for i, resp in zip(idxs, responses):
+            updated = sm.parse_spec(resp)
+            if updated is not None:
+                specs[i] = merge_specs(specs[i], updated)
+
+        # 3. Additional unresolved-field-driven clarification rounds.
+        extra_questions_log: Dict[int, List[List[str]]] = {i: [] for i in idxs}
+        for round_idx in range(self.spec_extra_rounds):
+            todo = [(i, unresolved_fields(specs[i])) for i in idxs]
+            todo = [(i, u) for i, u in todo if u]
+            if not todo:
+                break
+            if verbose:
+                print(f"  Spec Manager extra round {round_idx + 1}: "
+                      f"{len(todo)} samples with unresolved fields")
+
+            # 3a. questions (LLM; deterministic template fallback per sample)
+            q_msgs = [sm.questions_messages(specs[i], u, max_questions=5)
+                      for i, u in todo]
+            q_responses = sm.llm.batch_inference(
+                q_msgs, batch_size=self.batch_size,
+                max_new_tokens=512, temperature=0)
+            questions_per = {}
+            for (i, u), resp in zip(todo, q_responses):
+                qs = sm.parse_questions(resp) or template_questions(u)
+                questions_per[i] = qs
+                extra_questions_log[i].append(qs)
+
+            # 3b. answer the questions with the same User Simulator as Step 2
+            a_msgs = []
+            for i, _ in todo:
+                questions_str = "\n".join(
+                    f"{n+1}. {q}" for n, q in enumerate(questions_per[i]))
+                prompt = ANSWER_QUESTIONS_PROMPT_TEMPLATE.format(
+                    original_prompt=samples[i].get("original_prompt"),
+                    misleading_prompt=_misleading_of(i),
+                    questions=questions_str)
+                a_msgs.append([{"role": "user", "content": prompt}])
+            a_responses = self.answer_llm.batch_inference(
+                a_msgs, batch_size=self.batch_size, max_new_tokens=1024)
+
+            # 3c. merge answers back into the specs
+            u_msgs = [
+                sm.update_messages(
+                    specs[i],
+                    f"{chr(10).join(f'Q{n+1}: {q}' for n, q in enumerate(questions_per[i]))}"
+                    f"\nA: {ans}")
+                for (i, _), ans in zip(todo, a_responses)
+            ]
+            u_responses = sm.llm.batch_inference(
+                u_msgs, batch_size=self.batch_size,
+                max_new_tokens=2048, temperature=0)
+            for (i, _), resp in zip(todo, u_responses):
+                updated = sm.parse_spec(resp)
+                if updated is not None:
+                    specs[i] = merge_specs(specs[i], updated)
+
+        # 4. Render hand-offs and store artifacts.
+        for i in idxs:
+            spec = specs[i]
+            results[i]["step3_clarifier_standardized_prompt"] = \
+                results[i].get("_standardized_prompt")
+            results[i]["step3_spec"] = spec
+            results[i]["spec_resolutions"] = spec.get("resolutions", [])
+            results[i]["spec_extra_questions"] = extra_questions_log.get(i, [])
+            results[i]["spec_unresolved_remaining"] = unresolved_fields(spec)
+            results[i]["_standardized_prompt"] = render_for_coder(
+                spec, with_provenance=not self.spec_no_provenance)
+
     def _extract_standardized_prompt(self, response: str) -> Optional[str]:
         """Extract standardized_prompt from step3 JSON response."""
         import re
@@ -507,6 +757,11 @@ def process_all_misleading_samples_parallel(
     clarify_agent_model: Optional[str] = None,
     answer_model: Optional[str] = None,
     code_gen_model: Optional[str] = None,
+    skip_codegen: bool = False,
+    use_spec_manager: bool = False,
+    spec_no_provenance: bool = False,
+    spec_extra_rounds: int = 1,
+    spec_manager_model: Optional[str] = None,
 ):
     """
     Process all misleading samples from JSON file in parallel batches.
@@ -522,6 +777,8 @@ def process_all_misleading_samples_parallel(
         clarify_agent_model: Model for ask/clarify agent
         answer_model: Model for answer agent
         code_gen_model: Model for code generation
+        skip_codegen: If True, run only Steps 1-3 (clarification text); the
+            local coder is not loaded and no Chamfer evaluation is done.
     """
     # Load all samples
     if verbose:
@@ -579,14 +836,26 @@ def process_all_misleading_samples_parallel(
         print(f"Models:")
         print(f"  Clarify Agent: {clarify_agent_model or CLARIFY_AGENT_MODEL}")
         print(f"  Answer Agent: {answer_model or ANSWER_MODEL}")
-        print(f"  Code Gen: {code_gen_model or CODE_GEN_MODEL}")
-    
+        if skip_codegen:
+            print(f"  Code Gen: SKIPPED (--skip-codegen)")
+        else:
+            print(f"  Code Gen: {code_gen_model or CODE_GEN_MODEL}")
+        if use_spec_manager:
+            print(f"  Spec Manager: enabled, provenance={not spec_no_provenance}, "
+                  f"extra_rounds={spec_extra_rounds}, "
+                  f"model={spec_manager_model or SPEC_MANAGER_MODEL}")
+
     # Initialize pipeline
     pipeline = ParallelClarificationPipeline(
         clarify_agent_model=clarify_agent_model or CLARIFY_AGENT_MODEL,
         answer_model=answer_model or ANSWER_MODEL,
         code_gen_model=code_gen_model or CODE_GEN_MODEL,
-        batch_size=inference_batch_size
+        batch_size=inference_batch_size,
+        skip_codegen=skip_codegen,
+        use_spec_manager=use_spec_manager,
+        spec_no_provenance=spec_no_provenance,
+        spec_extra_rounds=spec_extra_rounds,
+        spec_manager_model=spec_manager_model
     )
     
     # Find starting batch number for resume
@@ -704,6 +973,11 @@ def process_all_misleading_samples_parallel(
                     "answer_model": answer_model or ANSWER_MODEL,
                     "code_gen_model": code_gen_model or CODE_GEN_MODEL
                 },
+                "skip_codegen": skip_codegen,
+                "use_spec_manager": use_spec_manager,
+                "spec_no_provenance": spec_no_provenance,
+                "spec_extra_rounds": spec_extra_rounds,
+                "spec_manager_model": spec_manager_model or SPEC_MANAGER_MODEL,
                 "json_path": json_path
             },
             "stats": stats,
@@ -762,9 +1036,26 @@ if __name__ == "__main__":
                        help=f"Model for answer agent (default: {ANSWER_MODEL})")
     parser.add_argument("--code_model", type=str, default=None,
                        help=f"Model for code generation (default: {CODE_GEN_MODEL})")
-    
+    parser.add_argument("--skip-codegen", action="store_true",
+                       help="Run only Steps 1-3 (detect/Q&A/corrected description). "
+                            "Does not load the local coder and skips Chamfer evaluation, "
+                            "so no GPU or GT mesh is required.")
+    parser.add_argument("--use-spec-manager", action="store_true",
+                       help="Enable the third agent: a Spec Manager builds a structured, "
+                            "provenance-tagged spec from prompt + Q&A and its rendering "
+                            "replaces the Clarifier's standardized_prompt as the Coder hand-off.")
+    parser.add_argument("--spec-no-provenance", action="store_true",
+                       help="Ablation (E4): same structured JSON schema handed to the Coder, "
+                            "but source tags stripped from the hand-off. Decoupled from "
+                            "--spec-extra-rounds, which still controls the question budget.")
+    parser.add_argument("--spec-extra-rounds", type=int, default=1,
+                       help="Max extra clarification rounds the Spec Manager may trigger "
+                            "for unresolved fields (default: 1; 0 disables).")
+    parser.add_argument("--spec-manager-model", type=str, default=None,
+                       help=f"Model backing the Spec Manager (default: {SPEC_MANAGER_MODEL})")
+
     args = parser.parse_args()
-    
+
     process_all_misleading_samples_parallel(
         json_path=args.json_path,
         output_dir=args.output_dir,
@@ -775,5 +1066,10 @@ if __name__ == "__main__":
         end_idx=args.end_idx,
         clarify_agent_model=args.clarify_model,
         answer_model=args.answer_model,
-        code_gen_model=args.code_model
+        code_gen_model=args.code_model,
+        skip_codegen=args.skip_codegen,
+        use_spec_manager=args.use_spec_manager,
+        spec_no_provenance=args.spec_no_provenance,
+        spec_extra_rounds=args.spec_extra_rounds,
+        spec_manager_model=args.spec_manager_model
     )

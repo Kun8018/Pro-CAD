@@ -86,3 +86,6 @@ Thumbs.db
 # =============================================================================
 *.sif
 torchelastic_*/
+
+# local data-generation venv
+.venv-datagen/
