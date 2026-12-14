@@ -330,6 +330,15 @@ Project-specific SFT deltas — data files, `dataset_info.json` fragment, and tr
 }
 ```
 
+# Group Contributions
+
+All four group members contributed equally to the project, with an agreed individual contribution of 25% each.
+
+-   Xinyu Wan (25%): Research and material organization, dataset preparation and annotation, and presentation slide preparation.
+-   Chen Zhang (25%): Research and material organization, selection of evaluation methods, and experimental evaluation design.
+-   Kun Zhang (25%): Research and material organization, source code investigation, and model training.
+-   nayun feng (25%): Research and material organization, source code investigation, and preparation of model fine-tuning code.
+
 ## License
 
 Released under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
