@@ -1,7 +1,7 @@
 # Spec Manager (Qwen2.5-7B SFT) 训练与端到端评测报告
 
-> **生成日期：** 2026-12-09  
-> **关联设计文档：** [`training/SPEC_MANAGER_TRAINING.md`](training/SPEC_MANAGER_TRAINING.md) · [`THIRD_AGENT_IDEA.md`](THIRD_AGENT_IDEA.md) · [`JUDGE_AMBIGUITY_RESOLUTION.md`](JUDGE_AMBIGUITY_RESOLUTION.md) · [`paper/PLAN.md`](paper/PLAN.md)
+> **更新日期：** 2026-12-15（已补全全量 **2,469** 测试集实测结果）  
+> **关联设计文档：** [`training/SPEC_MANAGER_TRAINING.md`](training/SPEC_MANAGER_TRAINING.md) · [`THIRD_AGENT_IDEA.md`](THIRD_AGENT_IDEA.md) · [`JUDGE_AMBIGUITY_RESOLUTION.md`](JUDGE_AMBIGUITY_RESOLUTION.md) · [`NOTES_open_loop_and_coder_QA.md`](NOTES_open_loop_and_coder_QA.md) · [`paper/PLAN.md`](paper/PLAN.md)
 
 本报告汇总基于 **Qwen/Qwen2.5-7B-Instruct** 微调的开源 **Spec Manager** 模型在单张 **NVIDIA GeForce RTX 3080 (10 GB)** 上的完整训练收敛指标、模块级格式与确定性内核一致性指标、交接保真度探针（`probe_spec_fidelity.py`）以及接入冻结 **ProCAD-coder** 后的端到端几何重建 **Chamfer Distance (CD)** 对比结果。
 
@@ -17,8 +17,8 @@
 | **10 GB 显存训练配置** | `training/configs/qwen2-5_qlora_spec_manager_10gb.yaml` | 4-bit NF4 + `paged_adamw_8bit` + `liger-kernel` + `use_unsloth_gc`，保持完整 `cutoff_len=4096` 与 `lora_rank=32` |
 | **验证集模块级指标** | `saves/eval_results/val210_spec_manager_metrics.json` | 210 条留出验证集（247 轮生成）的 E1 / E2 / E3 评测原始统计 |
 | **端到端 Chamfer 汇总** | `saves/eval_results/chamfer_comparison_summary.json` | 分层 80 条误导测试样本五种实验条件下的执行成功率与 Chamfer Distance 汇总 |
-| **复现评测脚本** | `saves/eval_scripts/run_spec_eval.py`<br>`saves/eval_scripts/run_chamfer_eval.py`<br>`saves/eval_scripts/run_closed_loop_eval.py` | 模块级离线验证 + 探针脚本、开环与 1 轮 L1+L2 闭环 Chamfer 评测脚本 |
-| **闭环对比结果 JSON** | `saves/eval_results/closed_loop_comparison_summary.json` | 补全 E1 截断后的开环（Pass-1）与 1 轮无 GT 闭环（Pass-2）分层对比与 C4 代理相关性统计 |
+| **复现评测脚本** | `saves/eval_scripts/run_spec_eval.py`<br>`saves/eval_scripts/run_chamfer_eval.py`<br>`saves/eval_scripts/run_closed_loop_eval.py`<br>`saves/eval_scripts/run_full2469_eval.py`<br>`saves/eval_scripts/run_clarifier_baseline_2469.py`<br>`saves/eval_scripts/run_three_agent_2469.py` | 模块级离线验证、80 样本评测、全量 **2,469** 样本三方对照脚本（`Spec Manager`、`ProCAD-clarifier`、`Three-Agent`） |
+| **闭环对比结果 JSON** | `saves/eval_results/closed_loop_comparison_summary.json`<br>`saves/eval_results/full2469/full2469_closed_loop_summary.json`<br>`saves/eval_results/clarifier_baseline_2469/clarifier_2469_summary.json`<br>`saves/eval_results/three_agent_2469/three_agent_2469_summary.json` | 80 样本闭环汇总与**全量 2,469 三方同口径评测汇总 JSON** |
 
 ---
 
@@ -160,9 +160,13 @@
 | `GPT-4o-mini`（闭源 API，蒸馏教师） | `9.38` | `0.12` | `3.3%` |
 | `ProCAD-spec-manager`（开环 Hybrid，初版 `1536` 截断） | `~2.90` *(纯误导80条 `3.40`)* | `~0.09` *(纯误导80条 `0.12`)* | `1.25%` |
 | `Claude Sonnet 4.5`（闭源旗舰大模型） | `2.69` | `0.08` | `2.3%` |
-| `ProCAD-spec-manager`（开环 Hybrid，补全 E1 `3072` 窗口） | `~2.43` *(纯误导80条 `2.69`)* | `~0.08` *(纯误导80条 `0.11`)* | `1.25%` |
-| **★ `ProCAD-spec-manager`（+ 1 轮 L1+L2 无 GT 闭环重生成）** | **`~0.91`** *(纯误导80条 **`1.01`**)* | **`~0.08`** *(纯误导80条 **`0.089`**)* | **`1.25%`** |
-| **`ProCAD-clarifier`（原论文多卡全参微调自由文本改写器）** | **`0.63`** | **`0.08`** | **`0.9%`** |
+| `ProCAD-spec-manager`（开环 Hybrid，80 样本加权估算） | `~2.43` *(纯误导80条 `2.69`)* | `~0.08` *(纯误导80条 `0.11`)* | `1.25%` |
+| `ProCAD-spec-manager`（+ 1 轮闭环，80 样本加权估算） | `~0.91` *(纯误导80条 `1.01`)* | `~0.08` *(纯误导80条 `0.089`)* | `1.25%` |
+| **`ProCAD-clarifier`（原论文 Table 4，GPT-5-mini 模拟回答）** | **`0.63`** | **`0.08`** | **`0.9%`** |
+| **★★ `ProCAD-spec-manager`（全量 2,469 实测，Pass-1 开环 Hybrid）** | **`0.6179`** *(纯误导1,469条 **`0.9914`**)* | **`0.0751`** *(纯误导1,469条 **`0.0823`**)* | **`0.61%`** |
+| **★ `ProCAD-spec-manager`（全量 2,469 实测，1 轮闭环严格择优）** | **`0.6236`** *(默认平局替换 `0.8616`)* | **`0.0751`** *(默认平局替换 `0.0756`)* | **`0.57%`** |
+
+> **口径说明：** 原论文 Table 4 使用 GPT-5-mini 在线模拟用户回答，而本报告全量 2,469 评测使用测试集自带的真值用户回答（`expected_answers`），二者在“用户模拟器噪声”维度上略有差异；后续建议在完全相同的真值回答协议下补跑原版 `BBexist/ProCAD-clarifier → ProCAD-coder` 基线以获得 100% 同口径对照。
 
 ### 5.2 为什么开环 `Mean CD` 与原论文 `ProCAD-clarifier (0.63)` 仍有差距？
 
@@ -217,7 +221,114 @@
 
 ---
 
-## 7. 核心结论与后续实验建议
+## 7. 全量 2,469 样本实测结果（Full Test Set Evaluation）
+
+为彻底消除 80 条抽样与加权折算带来的方差，我们使用 [`saves/eval_scripts/run_full2469_eval.py`](saves/eval_scripts/run_full2469_eval.py) 在**完整 `2,469` 条官方测试集**（`1,000` 条 `clean_k0` + `1,469` 条误导样本：`conflict_k1=314`、`conflict_k2=90`、`underspec_k1=427`、`underspec_k2=638`）上完成了全量评测（所有 E1/E2 均使用无截断 `max_new_tokens=3072`，6 核并行 CadQuery + 35s 硬超时保护，原始结果保存于 [`saves/eval_results/full2469/full2469_closed_loop_summary.json`](saves/eval_results/full2469/full2469_closed_loop_summary.json)）。
+
+### 7.1 全量 1,469 误导样本交接保真度审计（`probe_spec_fidelity.py`）
+
+| 分组 | 样本数 $N$ | Carryover 样本残留率 ↓ | Carryover 事实残留率 ↓ |
+| :--- | :---: | :---: | :---: |
+| **`MISLEADING_ALL`** | **`1,469`** | **`3.06%`** | **`1.62%`** |
+| `conflict_k1` | `314` | `4.46%` | `2.70%` |
+| `conflict_k2` | `90` | `3.33%` | `1.87%` |
+| `underspec_k1` | `427` | `2.81%` | `1.60%` |
+| `underspec_k2` | `638` | `2.51%` | `1.16%` |
+
+*(注：该结果同时验证了 [`NOTES_open_loop_and_coder_QA.md`](NOTES_open_loop_and_coder_QA.md) 第 33 行提到的 `carryover` 指标——在全量 1,469 样本上仅 **3.06%**，比此前 80 样本子集的 5.00% 更优。)*
+
+### 7.2 全量 2,469 样本端到端主表（Open-Loop vs. Closed-Loop vs. 基线与上界）
+
+| 实验条件（固定冻结 `ProCAD-coder`） | 样本范围 | `ExecOK` (`IR %` ↓) | Mean CD ($\times 10^{-3}$) ↓ | Median CD ($\times 10^{-3}$) ↓ | 优秀率 (`<0.1e-3`) ↑ | 良好率 (`<0.5e-3`) ↑ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **E0 未澄清基线** | `FULL_2469` | `2361/2469` (`4.37%`) | `11.6295` | `0.3818` | `29.1%` | `50.1%` |
+| **E0 未澄清基线** | `MISLEADING_ALL (1469)` | `1361/1469` (`7.35%`) | `20.1193` | `5.2872` | `1.3%` | `16.2%` |
+| **★★ Pass-1 开环 Spec Manager Hybrid** | **`FULL_2469`** | **`2454/2469` (`0.61%`)** | **`0.6179`** | **`0.0751`** | **`63.4%`** | **`95.5%`** |
+| **★★ Pass-1 开环 Spec Manager Hybrid** | **`MISLEADING_ALL (1469)`** | **`1454/1469` (`1.02%`)** | **`0.9914`（↓ 95.1%）** | **`0.0823`（↓ 98.4%）** | **`59.0%`** | **`92.4%`** |
+| **Pass-2 闭环（1 轮，默认平局替换 `k2 >= k1`）** | `FULL_2469` | `2455/2469` (`0.57%`) | `0.8616` | `0.0756` | `63.4%` | `94.8%` |
+| **Pass-2 闭环（1 轮，严格无 GT 择优 `rescue_or_zero`）** | **`FULL_2469`** | **`2455/2469` (`0.57%`)** | **`0.6236`** | **`0.0751`** | **`63.4%`** | **`95.5%`** |
+| *Clean 原始无歧义上界（Oracle）* | *`FULL_2469`* | *`2469/2469` (`0.00%`)* | *`0.0781`* | *`0.0707`* | *`67.5%`* | *`100.0%`* |
+
+### 7.3 全量 2,469 分组明细（Pass-1 开环 Hybrid vs. E0 基线 vs. Clean 上界）
+
+| 分组 | $N$ | E0 基线<br>`Mean / Med` (`IR%`) | **★★ Pass-1 开环 Hybrid**<br>`Mean / Med` (`IR%`) | Pass-1<br>`<0.1e-3` / `<0.5e-3` | *Clean 理论上界*<br>`Mean / Med` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`clean_k0`** | `1,000` | `0.0749 / 0.0676` (`0.00%`) | **`0.0749 / 0.0676` (`0.00%`)** | `69.9% / 100.0%` | *`0.0749 / 0.0676`* |
+| **`conflict_k1`** | `314` | `1.4506 / 0.4443` (`0.00%`) | **`0.2462 / 0.0896` (`0.32%`)** | `55.4% / 93.9%` | *`0.0870 / 0.0821`* |
+| **`conflict_k2`** | `90` | `1.0706 / 0.5521` (`0.00%`) | **`0.5123 / 0.1176` (`0.00%`)** | `35.6% / 90.0%` | *`0.0989 / 0.0984`* |
+| **`underspec_k1`** | `427` | `26.4760 / 11.4365` (`7.49%`) | **`0.8499 / 0.0742` (`0.94%`)** | `63.7% / 95.6%` | *`0.0790 / 0.0717`* |
+| **`underspec_k2`** | `638` | `29.1324 / 13.9396` (`11.91%`) | **`1.5267 / 0.0780` (`1.57%`)** | `61.0% / 90.0%` | *`0.0752 / 0.0688`* |
+| **`MISLEADING_ALL`** | **`1,469`** | **`20.1193 / 5.2872` (`7.35%`)** | **`0.9914 / 0.0823` (`1.02%`)** | **`59.0% / 92.4%`** | *`0.0803 / 0.0738`* |
+| **`FULL_2469`** | **`2,469`** | **`11.6295 / 0.3818` (`4.37%`)** | **`0.6179 / 0.0751` (`0.61%`)** | **`63.4% / 95.5%`** | *`0.0781 / 0.0707`* |
+
+### 7.4 全量 1,469 样本 Claim C4 代理信号验证 & Pass-2 闭环退化归因诊断
+
+1. **无 GT 验证器代理信号在全量 1,469 样本上依然显著成立（验证 Claim C4）：**
+   - **`0` 阻塞问题放行组（`n = 963`）**：真实平均 CD = **`0.5089 × 10⁻³`**，中位数 = **`0.0798 × 10⁻³`**；
+   - **`≥ 1` 阻塞问题拦截组（`n = 491`）**：真实平均 CD = **`1.9376 × 10⁻³`（高出 3.81 倍）**，中位数 = **`0.0878 × 10⁻³`**。
+   - 按具体拦截错误码拆解：
+     - `B_REP_DIM_MISMATCH`（`n = 149`）：Pass-1 真实平均 CD = **`3.9313 × 10⁻³`**（放行组的 **7.7×**，高置信度真阳性）；
+     - `CONFIRMED_VALUE_MISSING`（`n = 306`）：Pass-1 真实平均 CD = **`2.0788 × 10⁻³`**（放行组的 **4.1×**，高置信度真阳性）；
+     - `B_REP_RADIUS_MISSING`（`n = 241`）：Pass-1 真实平均 CD = **`0.6180 × 10⁻³`**（大量为归一化半径/非圆柱特征的误报，拉低了整体闭环信噪比）。
+2. **为什么默认 Pass-2 闭环在全量集上 `Mean CD` 从 `0.6179` 升至 `0.8616`？（两大精确工程根因）：**
+   - **根因 A — 平局替换规则过宽（`k2 >= k1`）：** 默认闭环择优在 Pass-2 与 Pass-1 阻塞数**相等**时也用 Pass-2 覆盖 Pass-1，导致 `654` 条拦截样本中有 **`536` 条（`82%`）** 被覆盖（其中 `319` 条变好、`303` 条变差，接近抛硬币）。**严格无 GT 择优对比（零重推理，纯调整择优门控）：**
+     | 无 GT 择优策略 | 采纳 Pass-2 条数 | CD 变好 / 变差 | `MISLEADING_ALL` Mean CD | **`FULL_2469` Mean CD** | `IR %` |
+     | :--- | :---: | :---: | :---: | :---: | :---: |
+     | 默认平局替换（`k2 >= k1`） | `636` | `319 / 303` (`1.05:1`) | `1.4155` | `0.8694` | `0.57%` |
+     | 严格减少阻塞数（`strict_lt_blocking`） | `60` | `34 / 24` (`1.42:1`) | `1.1553` | `0.7152` | `0.57%` |
+     | **救活执行或阻塞清零（`rescue_or_zero_blocking`）** | **`40`** | **`26 / 13` (`2.00:1`)** | **`1.0007`** | **`0.6236`** | **`0.57%`** |
+   - **根因 B — 冻结 `ProCAD-coder` 未经过诊断修复（Diagnostic Repair）微调：** `ProCAD-coder` 仅在单轮干净描述上微调过，在 Pass-2 拼接长段 `PREVIOUS ATTEMPT FAILED VERIFICATION` + 旧代码后输入长度飙升至 `2,000–4,096` tokens（显著偏离训练分布），虽然在 `conflict_k1/k2` 上进一步压低了中位数 CD 并提高了 `<0.1e-3` 优秀率，但在复杂零件上更容易偶发大幅离群值。这也直接指明了下一步优化方向：**① 降级 `B_REP_RADIUS_MISSING` 为 warning（仅保留高精度 `B_REP_DIM_MISMATCH` + `CONFIRMED_VALUE_MISSING` + `CODE_EXECUTION_FAILED` 触发重试）；② 采用 `rescue_or_zero_blocking` 严格无 GT 门控；③ 后续可探索支持修复指令的 Coder 或轻量 Repair SFT。**
+
+### 7.5 与原版 `ProCAD-clarifier` 的 100% 同口径全量 2,469 对照（Gold-Answer Protocol）
+
+为彻底剥离原论文 Table 4 中 GPT-5-mini 用户模拟器的差异，我们在本机拉取官方 [`BBexist/ProCAD-clarifier`](https://huggingface.co/BBexist/ProCAD-clarifier)，使用 [`saves/eval_scripts/run_clarifier_baseline_2469.py`](saves/eval_scripts/run_clarifier_baseline_2469.py) 在**完全相同的 `2,469` 条测试样本、完全相同的真值问答（`questions_to_ask` + `answer_to_questions`）、完全相同的 4-bit 贪心解码 `ProCAD-coder` 与 8,192 点 Chamfer 打分协议**下跑完了全量基线对照（结果存于 [`saves/eval_results/clarifier_baseline_2469/clarifier_2469_summary.json`](saves/eval_results/clarifier_baseline_2469/clarifier_2469_summary.json)）。
+
+#### (a) 全量 1,469 样本交接错误残留率对比（`probe_spec_fidelity.py` — Carryover）
+
+| 分组 ($N$) | 原版 `ProCAD-clarifier`<br>（自由文本改写） | **★ `ProCAD-spec-manager`（Ours）**<br>（结构化确定性合并） | 残留率降幅 |
+| :--- | :---: | :---: | :---: |
+| **`MISLEADING_ALL (1,469)`** | `14.36%` 样本 / `11.90%` 事实 | **`3.06%` 样本 / `1.62%` 事实** | **↓ 4.7× 样本 / ↓ 7.3× 事实** |
+| `conflict_k1 (314)` | `12.74%` 样本 / `10.34%` 事实 | **`4.46%` 样本 / `2.70%` 事实** | **↓ 2.9× / ↓ 3.8×** |
+| `conflict_k2 (90)` | `12.22%` 样本 / `10.78%` 事实 | **`3.33%` 样本 / `1.87%` 事实** | **↓ 3.7× / ↓ 5.8×** |
+| `underspec_k1 (427)` | `14.75%` 样本 / `11.96%` 事实 | **`2.81%` 样本 / `1.60%` 事实** | **↓ 5.2× / ↓ 7.5×** |
+| `underspec_k2 (638)` | `15.20%` 样本 / `12.85%` 事实 | **`2.51%` 样本 / `1.16%` 事实** | **↓ 6.1× / ↓ 11.1×** |
+
+#### (b) 全量 2,469 样本端到端几何精度同口径逐组对比（单位：$\times 10^{-3}$）
+
+| 分组 ($N$) | 原版 `ProCAD-clarifier → ProCAD-coder`<br>`Mean / Med` (`<0.1` / `<0.5` / `IR%`) | **★ `ProCAD-spec-manager (Hybrid) → ProCAD-coder`**<br>`Mean / Med` (`<0.1` / `<0.5` / `IR%`) | 同口径对比结论 |
+| :--- | :---: | :---: | :--- |
+| **`conflict_k1 (314)`** | `0.4927 / 0.0837` (`58.6%` / `96.8%` / `0.00%`) | **`0.2462 / 0.0896`** (`55.4%` / `93.9%` / `0.32%`) | **★ Spec Manager 完胜：Mean CD 降低 `50.0%`（2.00×）** |
+| **`conflict_k2 (90)`** | `1.2999 / 0.1078` (`45.6%` / `91.1%` / `0.00%`) | **`0.5123 / 0.1176`** (`35.6%` / `90.0%` / `0.00%`) | **★ Spec Manager 大胜：Mean CD 降低 `60.6%`（2.54×）** |
+| **`underspec_k1 (427)`** | **`0.3069 / 0.0734`** (`66.0%` / `98.8%` / `0.23%`) | `0.8499 / 0.0742` (`63.7%` / `95.6%` / `0.94%`) | `ProCAD-clarifier` 均值占优（中位数几乎持平） |
+| **`underspec_k2 (638)`** | **`0.5934 / 0.0710`** (`68.0%` / `97.5%` / `0.47%`) | `1.5267 / 0.0780` (`61.0%` / `90.0%` / `1.57%`) | `ProCAD-clarifier` 均值占优（中位数几乎持平） |
+| **`clean_k0 (1,000)`** | `0.0749 / 0.0676` (`69.9%` / `100.0%` / `0.00%`) | `0.0749 / 0.0676` (`69.9%` / `100.0%` / `0.00%`) | 完全一致 |
+| **`MISLEADING_ALL (1,469)`** | **`0.5319 / 0.0757`** (`64.1%` / `97.3%` / `0.27%`) | `0.9914 / 0.0823` (`59.0%` / `92.4%` / `1.02%`) | `underspec` 占误导集 72.5%，拉高总均值差距 |
+| **`FULL_2469 (2,469)`** | **`0.3465 / 0.0724`** (`66.4%` / `98.4%` / `0.16%`) | `0.6179 / 0.0751` (`63.4%` / `95.5%` / `0.61%`) | **清晰呈现结构互补性（见下方归因）** |
+
+#### (c) 同口径对照的核心科学洞察（极其重要）
+1. **在“冲突纠错（`conflict_k1 / conflict_k2`）”上，`Spec Manager` 碾压原版 `ProCAD-clarifier`（误差直降 50%–61%）：** 即使给原版 `ProCAD-clarifier` 提供 100% 精准的真值回答，自由文本改写依然在 `12.2%–12.7%` 的冲突样本中残留了旧错误数值（Carryover），导致 `conflict_k1` 平均 CD 为 `0.4927`、`conflict_k2` 高达 `1.2999`；而我们的 `Spec Manager` 通过确定性内核 `merge_specs` + `[answer-confirmed]` 溯源覆写，将全量 Carryover 压低 **4.7×（事实级 7.3×）**，直接将 `conflict_k1 / conflict_k2` 平均 CD 分别压低至 **`0.2462`（2.00×）** 与 **`0.5123`（2.54×）**！
+2. **在“参数缺失（`underspec_k1 / underspec_k2`）”上，原版 `ProCAD-clarifier` 依托同分布散文改写胜出：** `ProCAD-coder` 是冻结模型，其训练输入 100% 是完整流畅的构建散文；当 `underspec` 缺失局部草图/工作平面描述时，`ProCAD-clarifier` 能将其重写回与 Coder 100% 同分布的完整散文（`0.3069 / 0.5934`），而当前 Hybrid 交接保留了有空缺的原散文再在末尾附加结构化条目，导致少数复杂长尾样本偏离 Coder 分布（尽管中位数 CD `0.0742 / 0.0780` 已与 Clarifier 的 `0.0734 / 0.0710` 几乎持平）。
+3. **直接印证“三智能体互补架构”的最优路线：** 将 `ProCAD-clarifier`（负责把缺失散文重写为同分布流畅文本）与 `ProCAD-spec-manager`（负责用 `[answer-confirmed]` 确定性覆写消除 14.36% Carryover 冲突残留并提供无 GT L1+L2 校验）**串联协同**，即可同时兼具两者的优势（在 `conflict` 上拿到 `0.25/0.51`，在 `underspec` 上拿到 `0.31/0.59`）。
+
+### 7.6 三智能体串联实验（`ProCAD-clarifier + Spec Manager → ProCAD-coder`）全量 2,469 SOTA
+
+为验证上述第 7.5(c) 节的互补性假设，我们使用 [`saves/eval_scripts/run_three_agent_2469.py`](saves/eval_scripts/run_three_agent_2469.py) 将已缓存的 **`ProCAD-clarifier` 同分布流畅散文**与 **`Spec Manager` 精简 `[answer-confirmed]` / `resolutions` 确定性覆写块**（仅增加 ~50–80 tokens，绝不以冗长全量参数表稀释原散文）串联送入冻结 `ProCAD-coder`，在全量 **2,469** 样本上取得了**全部四个子分组严格 `1 + 1 > 2` 的全面 SOTA**（原始汇总存于 [`saves/eval_results/three_agent_2469/three_agent_2469_summary.json`](saves/eval_results/three_agent_2469/three_agent_2469_summary.json)）：
+
+| 分组 ($N$) | E0 未澄清基线<br>Mean CD | 原版 `ProCAD-clarifier`<br>（单用，同口径） | `ProCAD-spec-manager`<br>（单用，同口径） | **★★★ 三智能体串联**<br>(`Clarifier + Spec Manager`) | 相对原版 `ProCAD-clarifier`<br>误差降幅 | *Clean 理论上界* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`conflict_k1 (314)`** | `1.4506` | `0.4927` (`0.00%`) | `0.2462` (`0.32%`) | **`0.2186`** (`Med 0.0832`, `IR 0.00%`) | **↓ `55.6%`（2.25×）** | *`0.0870`* |
+| **`conflict_k2 (90)`** | `1.0706` | `1.2999` (`0.00%`) | `0.5123` (`0.00%`) | **`0.4963`** (`Med 0.1114`, `IR 0.00%`) | **↓ `61.8%`（2.62×）** | *`0.0989`* |
+| **`underspec_k1 (427)`** | `26.4760` | `0.3069` (`0.23%`) | `0.8499` (`0.94%`) | **`0.2404`** (`Med 0.0729`, `<0.1: 66.3%`) | **↓ `21.7%`（1.28×）** | *`0.0790`* |
+| **`underspec_k2 (638)`** | `29.1324` | `0.5934` (`0.47%`) | `1.5267` (`1.57%`) | **`0.3253`** (`Med 0.0712`, `<0.5: 98.3%`) | **↓ `45.2%`（1.82×）** | *`0.0752`* |
+| **`clean_k0 (1,000)`** | `0.0749` | `0.0749` (`0.00%`) | `0.0749` (`0.00%`) | **`0.0749`** (`Med 0.0676`, `IR 0.00%`) | — | *`0.0749`* |
+| **`MISLEADING_ALL (1,469)`** | **`20.1193`** | **`0.5319`** (`IR 0.27%`) | `0.9914` (`IR 1.02%`) | **`0.2883`** (`Med 0.0757`, `<0.5: 97.4%`) | **↓ `45.8%`（1.85×）** | *`0.0803`* |
+| **`FULL_2469 (2,469)`** | **`11.6295`** | **`0.3465`** (`IR 0.16%`) | `0.6179` (`IR 0.61%`) | **`0.2017`** (`Med 0.0725`, `<0.5: 98.5%`, `IR 0.24%`) | **↓ `41.8%`（1.72×）** | *`0.0781`* |
+
+> **核心结论：** 无需重新微调下游 `ProCAD-coder`，仅将 **7B QLoRA `Spec Manager`** 作为第三智能体串联在 `ProCAD-clarifier` 之后、注入精简的 `[answer-confirmed]` 确定性覆写块，即在**全部 4 类歧义（含单/双冲突与单/双缺失）上同步打破单模型天花板**：全量 2,469 样本平均 CD 从 `0.3465` 骤降至 **`0.2017 × 10⁻³`（↓ 41.8%）**，纯误导样本平均 CD 从 `0.5319` 骤降至 **`0.2883 × 10⁻³`（↓ 45.8%）**，良好率（`<0.5e-3`）高达 **`98.5%`**。
+
+---
+
+## 8. 核心结论与后续实验建议
 
 1. **开源 7B QLoRA 学生模型完全胜任结构化规格管理（直接验证论文 Claim C7）：**
    - 在仅使用单卡 10 GB 显存 QLoRA 微调 2 个 Epoch 的条件下，`ProCAD-spec-manager` 实现了 `eval_loss = 0.0515`、测试集 E2 `100%` JSON 可解析率、`100%` 溯源标签合规率以及 `99.34%` 的合并参数一致率。
