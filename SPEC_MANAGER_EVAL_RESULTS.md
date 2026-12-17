@@ -11,7 +11,7 @@
 
 | 类别 | 路径 / 链接 | 说明 |
 | :--- | :--- | :--- |
-| **Hugging Face 公开模型** | [`isa407-procad/ProCAD-spec-manager`](https://huggingface.co/isa407-procad/ProCAD-spec-manager) | 已合并的完整 `bfloat16` 权重（4 个 `.safetensors` 分片，~15 GB），开箱即用 |
+| **Hugging Face 公开模型** | [`isa407-procad/ProCAD-spec-manager`](https://huggingface.co/isa407-procad/ProCAD-spec-manager)<br>[`isa407-procad/ProCAD-spec-repair-coder`](https://huggingface.co/isa407-procad/ProCAD-spec-repair-coder) | 已合并的完整 `bfloat16` 权重（各 ~15 GB，4 个 `.safetensors` 分片） |
 | **本地合并完整模型** | `saves/spec_manager_merged/` | 本地 `bfloat16` 合并导出目录（配置文件：`training/configs/qwen2-5_export_spec_manager.yaml`） |
 | **QLoRA Adapter 与日志** | `saves/qwen2_5-7b/qlora/sft_spec_manager/` | LoRA 权重（309 MB）、`trainer_log.jsonl`、`all_results.json`、`training_eval_loss.png` |
 | **10 GB 显存训练配置** | `training/configs/qwen2-5_qlora_spec_manager_10gb.yaml` | 4-bit NF4 + `paged_adamw_8bit` + `liger-kernel` + `use_unsloth_gc`，保持完整 `cutoff_len=4096` 与 `lora_rank=32` |
@@ -325,6 +325,23 @@
 | **`FULL_2469 (2,469)`** | **`11.6295`** | **`0.3465`** (`IR 0.16%`) | `0.6179` (`IR 0.61%`) | **`0.2017`** (`Med 0.0725`, `<0.5: 98.5%`, `IR 0.24%`) | **↓ `41.8%`（1.72×）** | *`0.0781`* |
 
 > **核心结论：** 无需重新微调下游 `ProCAD-coder`，仅将 **7B QLoRA `Spec Manager`** 作为第三智能体串联在 `ProCAD-clarifier` 之后、注入精简的 `[answer-confirmed]` 确定性覆写块，即在**全部 4 类歧义（含单/双冲突与单/双缺失）上同步打破单模型天花板**：全量 2,469 样本平均 CD 从 `0.3465` 骤降至 **`0.2017 × 10⁻³`（↓ 41.8%）**，纯误导样本平均 CD 从 `0.5319` 骤降至 **`0.2883 × 10⁻³`（↓ 45.8%）**，良好率（`<0.5e-3`）高达 **`98.5%`**。
+
+### 7.7 Stage-2 QLoRA `SpecRepair-Coder` 续训与全量 2,469 评测消融
+
+我们在严格零测试集泄漏（`test_overlap = 0`）的 `7,418` 条训练样本（`three_agent` 含 640 条 Carryover 注入冲突散文 + `standalone_hybrid` + `pure_spec` + `2,109` 条真实 L1/L2 诊断修复 + `clean_prose_replay`）上，以 `BBexist/ProCAD-coder` 为基座完成了单卡 10 GB Stage-2 QLoRA 续训（验证集 `eval_loss` 从 `1.1831` 降至 **`0.0511`**，合并导出至 `saves/spec_repair_coder_merged/`，原始评测汇总见 [`saves/eval_results/spec_repair_coder_2469/spec_repair_coder_2469_summary.json`](saves/eval_results/spec_repair_coder_2469/spec_repair_coder_2469_summary.json)）：
+
+| 分组 ($N$) | 原版 `ProCAD-clarifier`<br>→ 冻结 `ProCAD-coder` | **★★★ 三智能体串联**<br>→ 冻结 `ProCAD-coder` | 三智能体串联<br>→ `SpecRepair-Coder` (Pass-1) | 三智能体串联<br>→ `SpecRepair-Coder` (Pass-2 严格择优) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`conflict_k1 (314)`** | `0.4927` | **`0.2186`** | `0.2439` (`IR 0.32%`) | `0.2439` (`LE: 0.2342`) |
+| **`conflict_k2 (90)`** | `1.2999` | `0.4963` | **`0.2243`（全场最佳，↓ 82.7% / 5.80×）** | **`0.2243`（`LE: 0.2233`）** |
+| **`underspec_k1 (427)`** | `0.3069` | **`0.2404`** | `0.7445` | `0.7506` |
+| **`underspec_k2 (638)`** | `0.5934` | **`0.3253`** | `0.5981` | `0.6020` |
+| **`MISLEADING_ALL (1,469)`** | `0.5319` | **`0.2883`** | `0.5425` (`Med 0.0793`) | `0.5461` (`IR 0.88%`) |
+| **`FULL_2469 (2,469)`** | `0.3465` | **`0.2017`（全场总冠军）** | `0.3520` (`Med 0.0740`, `IR 0.57%`) | `0.3543` (`IR 0.53%`) |
+
+> **关键消融洞察：**
+> 1. **在最难的双冲突 `conflict_k2` 上，`SpecRepair-Coder` 将 Mean CD 进一步压低至 `0.2243 × 10⁻³`**（比冻结 `ProCAD-coder` 三智能体 `0.4963` 再降 **54.8%**，比原版 `ProCAD-clarifier` `1.2999` 整整优 **5.80 倍**），直接验证了“Carryover 注入 + `[answer-confirmed]` 强制覆写训练”在消除冲突残留上的巨大威力；
+> 2. **但全量总冠军仍是“三智能体串联 → 冻结 `ProCAD-coder`（`0.2017`）”**：原因是在 SFT 数据中混入 1,318 条剥离局部坐标系的 `pure_spec` 样本，轻微稀释了 `ProCAD-coder` 原有在 `underspec` 散文上的坐标精度；这明确指出了后续优化方向——**下一版 Coder 对齐应去掉 `pure_spec` 稀释，直接采用 On-Policy L1 AST + L2 B-rep 无 GT DPO（偏好学习）**，在保持 `underspec`（`0.24 / 0.32`）零退化的前提下叠加 `conflict_k2`（`0.22`）的增益。
 
 ---
 

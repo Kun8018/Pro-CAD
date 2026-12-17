@@ -1,0 +1,59 @@
+### model
+# Stage-2 QLoRA Adaptation of BBexist/ProCAD-coder for:
+#   1. Spec-Conditioned Generation (3-Agent Surgical Override + Hybrid + Pure Spec)
+#   2. L1 AST + L2 OCCT B-rep Diagnostic Self-Repair (Closed-Loop Pass-2)
+#   3. Clean Prose Replay (zero forgetting on clean_k0)
+# Target hardware: Single RTX 3080 10 GB (0-OOM Liger-Kernel + unsloth_gc recipe)
+model_name_or_path: /home/amdin/Pro-CAD/models/ProCAD-coder
+trust_remote_code: true
+quantization_bit: 4
+enable_liger_kernel: true
+use_unsloth_gc: true
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: all
+
+### dataset
+dataset_dir: /home/amdin/Pro-CAD/training/data
+dataset: spec_repair_coder_sft
+eval_dataset: spec_repair_coder_sft_val
+template: qwen
+cutoff_len: 4096
+preprocessing_num_workers: 8
+dataloader_num_workers: 2
+train_on_prompt: false
+mask_history: false
+
+### output
+output_dir: /home/amdin/Pro-CAD/saves/qwen2_5-7b/qlora/sft_spec_repair_coder
+logging_steps: 10
+logging_first_step: true
+save_steps: 200
+save_total_limit: 3
+eval_strategy: steps
+eval_steps: 100
+per_device_eval_batch_size: 1
+prediction_loss_only: true
+use_liger_kernel: true
+plot_loss: true
+overwrite_output_dir: true
+save_only_model: false
+report_to: none
+
+### train
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+learning_rate: 5.0e-5
+num_train_epochs: 2.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.05
+bf16: true
+optim: paged_adamw_8bit
+max_grad_norm: 1.0
+resume_from_checkpoint: null

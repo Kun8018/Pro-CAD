@@ -120,3 +120,34 @@ Hausdorff/成功率）证明代理信号与几何正确相关。必须报告"spe
 - [ ] 人工金标准：~100 条缺陷标注 + verifier 裁决抽检
 - [ ] 论文补图：目前仅 Fig.1 overview；缺生成/验证过程图（spec schema 示例、
       provenance merge 例、verifier L1/L2/L3 分层、闭环路由分流）
+
+---
+
+## 8. SIGGRAPH / ACM TOG 审稿视角评估与差异化补强路线（2026-12 复盘）
+
+### 8.1 竞品格局更新：`CAD-Factory` (ACM SIGGRAPH 2026) 带来的影响
+- **积极信号**：`CAD-Factory`（Manager–Programmer–Reviewer 多智能体 + 层级结构化程序表示 + 验证/渲染闭环）已被 **SIGGRAPH 2026** 录用，说明 SIGGRAPH 完全认可“结构化 CAD 规格 + 多智能体程序合成 + 验证闭环”赛道，不会因涉及 LLM 管线而天然拒稿。
+- **核心风险**：`CAD-Factory` 抬高了 SIGGRAPH 的**表面撞车审查**与**视觉/几何复杂度门槛**。如果本文只呈现“ProCAD + 结构化 JSON Spec + 简单 DeepCAD 块体的 Chamfer 指标”，审稿人极易将其判为 `ProCAD` 与 `CAD-Factory` 之间的增量拼接。
+
+### 8.2 与 `CAD-Factory` 的一剑封喉差异化（论文核心定位）
+
+| 维度 | `CAD-Factory` (SIGGRAPH '26) | **Ours（VerdictCAD）** |
+| :--- | :--- | :--- |
+| **模糊/冲突处理机制** | **静默脑补（Silent Completion）**：缺失参数直接猜测，不处理用户自相矛盾（Conflict），无主动澄清 | **四级溯源规格（Provenance）+ 确定性冲突覆写内核**：严格区分 `answer-confirmed` 与 `agent-assumed`，全量 1,469 样本 Carryover 从 `14.36% → 3.06%`（事实级 ↓ 7.3×），`conflict_k2` CD 降 `61.8%` |
+| **验证器校验对象** | **泛化几何可行性（Geometrically Valid）**：只查实体是否有效、渲染图是否合理，**无用户意图锚点** | **意图锚定的 L1 AST + L2 OCCT B-rep 客观核对（Intent-Faithful）**：专门捕获“实体几何合法但违背用户确认尺寸/拓扑”的静默错误，并做**双路分流**（违背确认值 → 诊断重生成；默认假设冲突 → 反问再澄清） |
+| **Coder 训练对齐** | 冻结/常规单轮代码生成 + 推理期视觉迭代 | **Spec-Aware & Self-Repairing Coder**：利用 L1 AST + L2 B-rep 验证器做诊断修复 SFT（以及可选无 3D GT 的 Verifier-Guided DPO/RLVR），把推理期校验器升级为训练期对齐信号 |
+
+> **一句话定位**：`CAD-Factory` 解决“**如何生成几何合法的 CAD 程序**”；本文解决“**在模糊、自相矛盾、多轮修正的真实设计意图下，如何生成严格忠于用户意图且可客观验证的 CAD 程序**”。
+
+### 8.3 投稿可行性判断与必补 4 项硬门槛
+- **当前已稳拿筹码**：全量 2,469 实测已证明 C1/C2（Carryover `14.36% → 3.06%`）、C3/C7（单卡 7B QLoRA Spec Manager 三智能体串联将全量 Mean CD 从 `0.3465 → 0.2017`，四类歧义全面 `1+1>2`）、C4（无 GT L1+L2 代理信号区分度 `3.8×–7.7×`）。仅凭“当前体系 + Spec/AST 训练 Coder”，投 **ICML / NeurIPS / ICLR / CVPR** 已非常扎实；但冲 **SIGGRAPH / SIGGRAPH Asia (TOG)** 必须补齐以下 4 项：
+  1. **用 Spec + AST/B-rep 训出“闭环真正打败开环”的 Coder（补齐 C5）**：冻结 `ProCAD-coder` 没见过结构化 Spec 与诊断修复提示，导致 Pass-2 闭环难以超越 Pass-1。通过 `Spec-Aware + AST/B-rep Diagnostic Repair SFT`（并可进一步叠无 GT Verifier-Guided DPO），让 Pass-2 闭环在全量集上严格显著超越 Pass-1，且在同提问预算下胜过无差别多问一轮（E2）。
+  2. **强化几何内核叙事与 L2 B-rep 精度**：将 `B_REP_RADIUS_MISSING` 误报降级为 warning，重点展示 OCCT B-rep 捕获“数值对但拓扑/布尔/拉伸方向错”的典型几何案例，以“神经符号 B-rep 几何约束与可验证合成”而非“LLM Agent 聊天”作为核心叙事。
+  3. **补齐 SIGGRAPH 必看几何指标与高质量 3D 渲染**：除 Chamfer Distance 外，全量补算 **ECD（Edge Chamfer Distance）、NC（Normal Consistency）、Volumetric IoU / Hausdorff、Valid Solid（Watertight）率**；制作高分辨率 3D 渲染对比图、局部细结构放大图与表面误差热力图。
+  4. **补齐复杂工程件压力测试 + 噪声用户鲁棒性（C6）**：在 DeepCAD/ProCAD 2,469 主表之外，额外构造 **30–50 个多特征复杂 CAD 零件**（含倒角、阵列、多平面布尔、嵌套孔槽），并加入 novice/confused 噪声用户实验，与 `CAD-Factory` 式静默补全直接对比，直观展现“几何合法但意图错误”的差距。
+
+### 8.4 推荐执行优先级与投稿双轨策略
+1. **P0（进行中）**：完成 `SpecRepair-Coder`（Spec-Aware + AST/B-rep Repair SFT）全量 2,469 开环 + 闭环验收（必要时追加一轮无 GT L1+L2 DPO），彻底立住 C5；
+2. **P1**：在全量 2,469 上一次性补算 ECD / NC / IoU / Valid Solid，并出核心 3D 渲染对比图与误差热力图；
+3. **P2**：补齐 C5 同预算对照 + C6 噪声用户实验 + 30–50 个复杂工程件定性/定量展示；
+4. **双轨策略**：补齐 P0–P2 后全力冲击 **SIGGRAPH / SIGGRAPH Asia (TOG)**；若受截稿时间限制，P0+P1+C6 即可直接作为高胜率主稿投 **ICML / NeurIPS / ICLR / CVPR**。

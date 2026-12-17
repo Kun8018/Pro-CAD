@@ -1,0 +1,12 @@
+### model
+model_name_or_path: /home/amdin/Pro-CAD/models/ProCAD-coder
+adapter_name_or_path: /home/amdin/Pro-CAD/saves/qwen2_5-7b/qlora/sft_spec_repair_coder_stage2
+template: qwen
+finetuning_type: lora
+trust_remote_code: true
+
+### export
+export_dir: /home/amdin/Pro-CAD/saves/spec_repair_coder_merged
+export_size: 4
+export_device: cpu
+export_legacy_format: false
