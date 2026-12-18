@@ -343,6 +343,21 @@
 > 1. **在最难的双冲突 `conflict_k2` 上，`SpecRepair-Coder` 将 Mean CD 进一步压低至 `0.2243 × 10⁻³`**（比冻结 `ProCAD-coder` 三智能体 `0.4963` 再降 **54.8%**，比原版 `ProCAD-clarifier` `1.2999` 整整优 **5.80 倍**），直接验证了“Carryover 注入 + `[answer-confirmed]` 强制覆写训练”在消除冲突残留上的巨大威力；
 > 2. **但全量总冠军仍是“三智能体串联 → 冻结 `ProCAD-coder`（`0.2017`）”**：原因是在 SFT 数据中混入 1,318 条剥离局部坐标系的 `pure_spec` 样本，轻微稀释了 `ProCAD-coder` 原有在 `underspec` 散文上的坐标精度；这明确指出了后续优化方向——**下一版 Coder 对齐应去掉 `pure_spec` 稀释，直接采用 On-Policy L1 AST + L2 B-rep 无 GT DPO（偏好学习）**，在保持 `underspec`（`0.24 / 0.32`）零退化的前提下叠加 `conflict_k2`（`0.22`）的增益。
 
+### 7.8 Track A 本地交叉替换与验证器通道消融（全量 2,469 实测）
+
+为独立验证 `SpecRepair-Coder` 与 `L1 AST / L2 OCCT B-rep` 双通道验证器的各自贡献，我们完成了全量 2,469 本地交叉替换消融（原始结果存于 [`saves/eval_results/track_a_ablations_2469/track_a_ablations_summary.json`](saves/eval_results/track_a_ablations_2469/track_a_ablations_summary.json) 与 [`saves/eval_results/track_a_l1_l2_ablation.json`](saves/eval_results/track_a_l1_l2_ablation.json)）：
+
+1. **固定原版 `ProCAD-clarifier` 前端，仅替换下游 Coder（独立证明 `SpecRepair-Coder` 优于原版 `ProCAD-coder`）**：
+   - `ProCAD-clarifier → ProCAD-coder`：`FULL_2469 = 0.3465`、`MISLEADING_ALL = 0.5319`、`conflict_k1 = 0.4927`、`conflict_k2 = 1.2999`；
+   - **★ `ProCAD-clarifier → SpecRepair-Coder`**：**`FULL_2469 = 0.3146`（↓ 9.2%）**、**`MISLEADING_ALL = 0.4793`（↓ 9.9%）**、**`conflict_k1 = 0.2158`（↓ 56.2%）**、**`conflict_k2 = 0.4753`（↓ 63.4%）**！
+2. **固定纯结构化 Spec（`Pure Spec`，零自然语言散文），验证 Spec 训练消除分布偏移**：
+   - 冻结 `ProCAD-coder`：`ExecOK = 53.8%`（`IR = 46.2%`），`Mean CD = 10.18`；
+   - **★ `SpecRepair-Coder`**：全量 `ExecOK` 跃升至 **`98.58%`**（误导集 **`97.62%`**，`IR` 暴降至 **`2.38%`**），`MISLEADING_ALL Mean CD` 降至 **`4.0612`**（全量 **`2.4235`**，中位数 **`0.0821`**）。
+3. **无 GT 验证器通道拆解（`L1 AST` vs. `L2 OCCT B-rep`，全量 1,469 误导样本）**：
+   - `L1 AST only`：拦截 `21.0%`，高误差失败召回率 `39.6%`（`2.94×` 区分度）；
+   - `L2 B-rep only (calibrated)`：拦截 `11.2%`，失败召回率 `38.7%`，区分度高达 **`6.00×`**（拦截组 CD `3.931` vs 放行组 `0.656`）；
+   - **★ `L1 + L2 (calibrated)`**：失败召回率跃升至 **`64.9%`**（`4.14×` 区分度），直接证明 AST 符号核对与 B-rep 几何量测严格互补。
+
 ---
 
 ## 8. 核心结论与后续实验建议

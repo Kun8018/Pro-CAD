@@ -1,0 +1,72 @@
+[
+  {
+    "channel": "L1 AST only",
+    "n_flagged": 308,
+    "flagged_pct": 21.0,
+    "mean_cd_flagged": 2.0657,
+    "mean_cd_passed": 0.7026,
+    "cd_ratio": 2.94,
+    "prec_05": 14.3,
+    "rec_05": 39.6,
+    "f1_05": 21.0,
+    "prec_10": 11.0,
+    "rec_10": 36.2,
+    "f1_10": 16.9
+  },
+  {
+    "channel": "L2 B-rep only (raw)",
+    "n_flagged": 371,
+    "flagged_pct": 25.3,
+    "mean_cd_flagged": 1.9816,
+    "mean_cd_passed": 0.6703,
+    "cd_ratio": 2.96,
+    "prec_05": 15.4,
+    "rec_05": 51.4,
+    "f1_05": 23.7,
+    "prec_10": 14.0,
+    "rec_10": 55.3,
+    "f1_10": 22.4
+  },
+  {
+    "channel": "L2 B-rep only (calib)",
+    "n_flagged": 164,
+    "flagged_pct": 11.2,
+    "mean_cd_flagged": 3.9313,
+    "mean_cd_passed": 0.6557,
+    "cd_ratio": 6.0,
+    "prec_05": 26.2,
+    "rec_05": 38.7,
+    "f1_05": 31.3,
+    "prec_10": 25.0,
+    "rec_10": 43.6,
+    "f1_10": 31.8
+  },
+  {
+    "channel": "L1 + L2 (raw)",
+    "n_flagged": 506,
+    "flagged_pct": 34.4,
+    "mean_cd_flagged": 1.9376,
+    "mean_cd_passed": 0.5089,
+    "cd_ratio": 3.81,
+    "prec_05": 14.8,
+    "rec_05": 67.6,
+    "f1_05": 24.3,
+    "prec_10": 12.6,
+    "rec_10": 68.1,
+    "f1_10": 21.3
+  },
+  {
+    "channel": "L1 + L2 (calibrated)",
+    "n_flagged": 422,
+    "flagged_pct": 28.7,
+    "mean_cd_flagged": 2.1843,
+    "mean_cd_passed": 0.5277,
+    "cd_ratio": 4.14,
+    "prec_05": 17.1,
+    "rec_05": 64.9,
+    "f1_05": 27.0,
+    "prec_10": 14.5,
+    "rec_10": 64.9,
+    "f1_10": 23.6
+  }
+]

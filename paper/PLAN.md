@@ -147,6 +147,8 @@ Hausdorff/成功率）证明代理信号与几何正确相关。必须报告"spe
   4. **补齐复杂工程件压力测试 + 噪声用户鲁棒性（C6）**：在 DeepCAD/ProCAD 2,469 主表之外，额外构造 **30–50 个多特征复杂 CAD 零件**（含倒角、阵列、多平面布尔、嵌套孔槽），并加入 novice/confused 噪声用户实验，与 `CAD-Factory` 式静默补全直接对比，直观展现“几何合法但意图错误”的差距。
 
 ### 8.4 推荐执行优先级与投稿双轨策略
+> 完整交叉替换与组件消融矩阵（对标 ProCAD Table 4/5：固定 Coder 换前端、固定前端换 Coder、替换 Spec Manager 底座、L1/L2 与噪声用户消融）已单列于 [`paper/ABLATION_PLAN.md`](ABLATION_PLAN.md)。
+
 1. **P0（进行中）**：完成 `SpecRepair-Coder`（Spec-Aware + AST/B-rep Repair SFT）全量 2,469 开环 + 闭环验收（必要时追加一轮无 GT L1+L2 DPO），彻底立住 C5；
 2. **P1**：在全量 2,469 上一次性补算 ECD / NC / IoU / Valid Solid，并出核心 3D 渲染对比图与误差热力图；
 3. **P2**：补齐 C5 同预算对照 + C6 噪声用户实验 + 30–50 个复杂工程件定性/定量展示；
