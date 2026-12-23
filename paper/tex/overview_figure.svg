@@ -1,15 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1320" viewBox="0 0 2400 1320">
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1365" viewBox="0 0 2400 1365">
 <defs>
  <marker id="arr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6L1 11Z" fill="#48566b"/></marker>
  <marker id="bluearr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6L1 11Z" fill="#2878b5"/></marker>
+ <marker id="amberarr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6L1 11Z" fill="#c78c31"/></marker>
  <marker id="greenarr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6L1 11Z" fill="#46966b"/></marker>
  <marker id="redarr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6L1 11Z" fill="#c45b55"/></marker>
  <style>
  .title{font:700 36px Arial,sans-serif;fill:#182638}.section{font:700 25px Arial,sans-serif;fill:#24364b}.head{font:700 21px Arial,sans-serif;fill:#24364b}.body{font:18px Arial,sans-serif;fill:#34465b}.small{font:16px Arial,sans-serif;fill:#42536a}.tiny{font:14px Arial,sans-serif;fill:#53647a}.mono{font:16px 'Courier New',monospace;fill:#263748}.bold{font-weight:700}.frame{stroke-width:2.5;rx:20;ry:20}.card{stroke-width:1.8;rx:13;ry:13}.arrow{fill:none;stroke:#48566b;stroke-width:3;marker-end:url(#arr)}.feedback{fill:none;stroke-width:3.5;stroke-dasharray:11 8}
  </style>
 </defs>
-<rect width="2400" height="1320" fill="#fff"/>
-<text x="1200" y="58" text-anchor="middle" class="title">ProCAD+: Provenance-Aware Specification Management and Closed-Loop CAD Verification</text>
+<rect width="2400" height="1365" fill="#fff"/>
+<text x="1200" y="58" text-anchor="middle" class="title">VerdictCAD: Provenance-Aware Specification Management and Closed-Loop CAD Verification</text>
 <text x="1200" y="91" text-anchor="middle" class="small">Clarify design intent → maintain an auditable feature specification → generate and verify executable geometry</text>
 
 <!-- Main stage containers -->
@@ -124,32 +125,32 @@
 <path d="M2107 505V540" class="arrow"/><path d="M1662 505V535H1820V600" fill="none" stroke="#48566b" stroke-width="3" marker-end="url(#arr)"/>
 
 <!-- issue cards bottom -->
-<rect x="70" y="1000" width="700" height="220" class="card" fill="#f2f8fd" stroke="#6c9fc5"/>
-<text x="100" y="1043" class="head" fill="#236b9d">V1 · Confirmed requirement missing / violated</text>
-<text x="100" y="1080" class="body">AST or B-rep evidence contradicts a user-stated or</text><text x="100" y="1108" class="body">answer-confirmed field. Return a targeted code repair.</text>
-<rect x="100" y="1144" width="260" height="42" rx="18" fill="#dcecf8"/><text x="230" y="1172" text-anchor="middle" class="small">Route → Coder</text>
+<rect x="70" y="1045" width="700" height="220" class="card" fill="#f2f8fd" stroke="#6c9fc5"/>
+<text x="100" y="1088" class="head" fill="#236b9d">V1 · Confirmed requirement missing / violated</text>
+<text x="100" y="1125" class="body">AST or B-rep evidence contradicts a user-stated or</text><text x="100" y="1153" class="body">answer-confirmed field. Return a targeted code repair.</text>
+<rect x="100" y="1189" width="260" height="42" rx="18" fill="#dcecf8"/><text x="230" y="1217" text-anchor="middle" class="small">Route → Coder</text>
 
-<rect x="850" y="1000" width="700" height="220" class="card" fill="#fff8ed" stroke="#d5a258"/>
-<text x="880" y="1043" class="head" fill="#9c651e">V2 · Unsupported feature / assumption</text>
-<text x="880" y="1080" class="body">Code adds an ungrounded operation or uses an assumed</text><text x="880" y="1108" class="body">value. Request repair or confirmation by provenance policy.</text>
-<rect x="880" y="1144" width="310" height="42" rx="18" fill="#ffedcf"/><text x="1035" y="1172" text-anchor="middle" class="small">Route → Coder / Spec Manager</text>
+<rect x="850" y="1045" width="700" height="220" class="card" fill="#fff8ed" stroke="#d5a258"/>
+<text x="880" y="1088" class="head" fill="#9c651e">V2 · Unsupported feature / assumption</text>
+<text x="880" y="1125" class="body">Code adds an ungrounded operation or uses an assumed</text><text x="880" y="1153" class="body">value. Request repair or confirmation by provenance policy.</text>
+<rect x="880" y="1189" width="310" height="42" rx="18" fill="#ffedcf"/><text x="1035" y="1217" text-anchor="middle" class="small">Route → Coder / Spec Manager</text>
 
-<rect x="1630" y="1000" width="700" height="220" class="card" fill="#fff3f2" stroke="#d28a83"/>
-<text x="1660" y="1043" class="head" fill="#a84943">V3 · Spec ambiguity / unresolved intent</text>
-<text x="1660" y="1080" class="body">The spec lacks a required choice or cannot resolve conflicting</text><text x="1660" y="1108" class="body">evidence. Ask the user; then update provenance and regenerate.</text>
-<rect x="1660" y="1144" width="270" height="42" rx="18" fill="#f9dfdc"/><text x="1795" y="1172" text-anchor="middle" class="small">Route → User / Clarifier</text>
+<rect x="1630" y="1045" width="700" height="220" class="card" fill="#fff3f2" stroke="#d28a83"/>
+<text x="1660" y="1088" class="head" fill="#a84943">V3 · Spec ambiguity / unresolved intent</text>
+<text x="1660" y="1125" class="body">The spec lacks a required choice or cannot resolve conflicting</text><text x="1660" y="1153" class="body">evidence. Ask the user; then update provenance and regenerate.</text>
+<rect x="1660" y="1189" width="270" height="42" rx="18" fill="#f9dfdc"/><text x="1795" y="1217" text-anchor="middle" class="small">Route → User / Clarifier</text>
 
-<!-- decision routing lines -->
-<path d="M1890 650V735H420V990" class="feedback" stroke="#2878b5" marker-end="url(#bluearr)"/>
-<path d="M1997 680V790H1200V990" class="feedback" stroke="#c78c31" marker-end="url(#arr)"/>
-<path d="M2105 650H2310V955H1980V990" class="feedback" stroke="#c45b55" marker-end="url(#redarr)"/>
-<!-- Return loops labels -->
-<text x="540" y="766" class="small" fill="#2878b5">V1 repair loop</text>
-<text x="1260" y="820" class="small" fill="#a87525">V2 policy-dependent repair / confirm</text>
-<text x="2130" y="925" class="small" fill="#b24c46">V3 clarification loop</text>
+<!-- clean non-overlapping decision routing lines in corridor y=940..1045 -->
+<path d="M1920 680V966H420V1035" class="feedback" stroke="#2878b5" marker-end="url(#bluearr)"/>
+<path d="M1997 680V1004H1200V1035" class="feedback" stroke="#c78c31" marker-end="url(#amberarr)"/>
+<path d="M2075 680V1035" class="feedback" stroke="#c45b55" marker-end="url(#redarr)"/>
+
+<!-- Return loop labels in clean whitespace -->
+<text x="480" y="994" class="small bold" fill="#2878b5">V1 repair loop</text>
+<text x="1250" y="1030" class="small bold" fill="#a87525">V2 policy-dependent repair / confirm</text>
+<text x="2094" y="885" class="small bold" fill="#b24c46">V3 clarification loop</text>
 
 <!-- footer legend -->
-<line x1="70" y1="1270" x2="130" y2="1270" stroke="#48566b" stroke-width="3" marker-end="url(#arr)"/><text x="145" y="1276" class="small">Forward generation / evidence flow</text>
-<line x1="475" y1="1270" x2="535" y2="1270" stroke="#2878b5" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#bluearr)"/><text x="550" y="1276" class="small">Feedback / repair routing</text>
-<text x="2325" y="1276" text-anchor="end" class="tiny">V1–V3 labels are provisional and should match the paper's formal taxonomy.</text>
+<line x1="70" y1="1315" x2="130" y2="1315" stroke="#48566b" stroke-width="3" marker-end="url(#arr)"/><text x="145" y="1321" class="small">Forward generation / evidence flow</text>
+<line x1="475" y1="1315" x2="535" y2="1315" stroke="#2878b5" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#bluearr)"/><text x="550" y="1321" class="small">Feedback / repair routing</text>
 </svg>

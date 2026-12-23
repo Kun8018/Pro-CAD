@@ -9,8 +9,8 @@ a generative network over them \cite{deepcad}, and Text2CAD pairs such
 sequences with natural-language descriptions at multiple levels of expertise
 \cite{text2cad}. The shift to large language models recast CAD generation as
 \emph{program synthesis}: LLM4CAD emits a Python-based domain-specific
-language \cite{llm4cad}, Text-to-CAD aligns parametric data with language via
-a vision--language model \cite{texttocad_vl}, and CAD-GPT augments multimodal
+language \cite{llm4cad}, CADFusion infuses visual feedback from rendered
+shapes into an LLM \cite{cadfusion}, and CAD-GPT augments multimodal
 LLMs with spatial-reasoning prompts to synthesize construction sequences
 \cite{cadgpt}. More recent systems generate directly executable CadQuery
 programs and run them to obtain B-rep geometry \cite{procad,cadrille}.
@@ -67,7 +67,7 @@ exchange a single rewritten description with no schema, no per-parameter
 provenance, and no post-generation check. Information lost in that rewrite is
 unrecoverable downstream, and a wrong value carried through clarification is
 undetectable without the ground-truth mesh that the benchmark happens to
-provide. We replace the free-text hand-off with a provenance-tracked
+provide. We replace the free-text handoff with a provenance-tracked
 specification, make the answering user explicitly imperfect in our
 experiments, and add a verification loop the original pipeline lacks.
 
@@ -79,7 +79,7 @@ constructive-solid-modeling systems, where CSG trees and feature histories
 make geometry inspectable and locally editable
 \cite{requicha,featurescript,openscad}. The recent generative literature
 returns to this idea: CAD-Editor locates a target span in CAD text and
-re-infills only that span, avoiding full re-generation for edits
+infills only that span, avoiding full regeneration for edits
 \cite{cadeditor}; FlexCAD's hierarchy masking similarly preserves non-target
 parts \cite{flexcad}.
 
@@ -193,7 +193,7 @@ evaluation depends on \cite{chamfer_evals}.
 
 Table~\ref{tab:positioning} summarizes the axes that matter. No prior
 text-to-CAD system combines intent clarification with a provenance-tracked
-hand-off representation; no prior CAD program verifier is anchored to
+handoff representation; no prior CAD program verifier is anchored to
 user-confirmed requirements rather than to a target mesh or an unanchored
 visual self-check; and no prior pipeline routes verification failures back to
 clarification or regeneration by failure type.
@@ -208,7 +208,7 @@ clarification or regeneration by failure type.
   \resizebox{\textwidth}{!}{%
   \begin{tabular}{lccccc}
     \toprule
-    System & Clarification & Hand-off repr. & Deployment-time verification & Closed loop & GT at inference \\
+    System & Clarification & Handoff repr. & Deployment-time verification & Closed loop & GT at inference \\
     \midrule
     Text2CAD / DeepCAD \cite{text2cad,deepcad} & -- & command sequence & -- & -- & -- \\
     ProCAD \cite{procad} & one round, oracle & free text & -- & -- & no \\

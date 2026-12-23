@@ -8,16 +8,17 @@ executable CadQuery program $c$ whose rendered geometry realizes the user's
 intent, while spending at most a bounded number of clarification questions.
 
 \paragraph{ProCAD protocol.}
-We follow the ProCAD benchmark \cite{procad}. From a clean description
-$x^\mathrm{orig}$ with ground-truth program and mesh, misleading variants are
-synthesized at severity $K{\in}\{1,2,3\}$ by removing $K$ parameters
-(\texttt{underspec}) or introducing $K$ contradictory values
-(\texttt{conflict}). Each sample carries the ground-truth questions and
-answers. Evaluation compares three conditions on identical samples:
-$D_\mathrm{orig}$ (clean prompt, performance ceiling), $D_\mathrm{mis}$
-(misleading prompt without clarification, the single-agent baseline), and
-$D_\mathrm{clar}$ (misleading prompt after clarification), measured by
-Chamfer distance to the ground-truth mesh and program validity.
+We follow the official ProCAD test benchmark \cite{procad} ($N=2,469$
+samples: 1,000 unambiguous prompts and 1,469 ambiguous variants). From a
+clean description $x^\mathrm{orig}$ with ground-truth program and mesh,
+ambiguous variants are grouped by the number of ambiguous dimensions
+(\emph{issues}): under-specified (1 issue: 427; 2 issues: 638, where
+parameters are omitted) and conflicting (1 issue: 314; 2 issues: 90,
+where contradictory values are injected). Each sample carries ground-truth
+clarification questions and answers. Evaluation compares clarified
+pipelines on identical samples against the unambiguous upper bound,
+measured by Chamfer distance to the ground-truth mesh and program
+validity.
 
 \paragraph{Where the protocol is silent.}
 The protocol measures \emph{geometric similarity to ground truth}, which
@@ -29,7 +30,7 @@ the reference mesh? We formalize both.
 \paragraph{Specification fidelity (Q1).}
 Let $\mathcal{F}$ be the set of geometric facts (feature, parameter, value)
 stated in the user's prompt or confirmed in clarification answers---the
-\emph{grounded information set}. Let $h$ be the hand-off object the coder
+\emph{grounded information set}. Let $h$ be the handoff object the coder
 receives. We distinguish three defect classes:
 \begin{itemize}
   \item \textsc{Dropped}: a fact in $\mathcal{F}$ absent from $h$;
@@ -39,7 +40,7 @@ receives. We distinguish three defect classes:
   prompt that survives into $h$ even though the correct value is in
   $\mathcal{F}$.
 \end{itemize}
-For free-text hand-offs, $h$ is a string and membership is decided by
+For free-text handoffs, $h$ is a string and membership is decided by
 fact-level audit; for our specification, both $\mathcal{F}$ and $h$ are
 structured and the comparison is deterministic. \S\ref{sec:evaluation:defect}
 reports defect rates per class and per severity.

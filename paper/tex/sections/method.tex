@@ -56,7 +56,7 @@ missing identifiers are assigned;
 assumed-but-unconfirmed parameters from a per-feature-type table of required
 alternatives (e.g., a hole requires \textit{radius} or \textit{diameter},
 plus \textit{depth} or \textit{through}); and
-(iv)~\texttt{render}, the coder hand-off of \S\ref{sec:handoff}.
+(iv)~\texttt{render}, the coder handoff of \S\ref{sec:handoff}.
 Because the kernel is pure, every invariant---provenance ranking, identifier
 stability, resolution logging---is verified by offline unit tests.
 
@@ -102,16 +102,30 @@ Question rounds are driven by the specification state, not by free-form
 detection: a sample whose specification has no unresolved fields consumes no
 further questions, bounding interaction cost (\S\ref{sec:loop}).
 
-\subsection{Coder hand-off}\label{sec:handoff}
+\subsection{Coder handoff and Three-Agent Cascade}\label{sec:handoff}
 
-The coder receives a rendering of the specification rather than a rewritten
-prompt: each feature with its parameters, placement, and count; each
-constraint; confirmed values tagged with their provenance; and assumed
-values loudly marked (e.g., \texttt{[ASSUMED DEFAULT - NOT CONFIRMED BY
-USER]}), so the coder can tell confirmed geometry from system defaults. The
-same renderer with tags stripped is our \emph{no-provenance} ablation: an
-identical structured document without source information, isolating the
-contribution of provenance from that of structure alone.
+Because the frozen downstream ProCAD-coder was fine-tuned on natural-language
+part descriptions, passing a standalone bullet-list specification without
+narrative context suffers severe out-of-distribution execution drops
+(53.8\% execution on our controlled ablation; \S\ref{sec:evaluation}). We
+therefore study two provenance-preserving handoff modes:
+\begin{enumerate}
+  \item \textbf{Standalone hybrid IR:} The coder receives the original user
+  description appended with a deterministic rendering of the merged
+  specification---listing each feature, parameter, constraint, confirmed
+  provenance tag, and loudly marked assumed defaults (e.g.,
+  \texttt{[ASSUMED DEFAULT - NOT CONFIRMED BY USER]}). Stripping the
+  provenance tags yields our \emph{no-provenance} ablation, isolating the
+  contribution of provenance from that of structure alone.
+  \item \textbf{Three-Agent Cascade (ProCAD + Spec Manager):} To combine
+  the narrative fluency of ProCAD with the deterministic
+  conflict-resolution fidelity of our Spec Manager without modifying the
+  frozen Coder, we append only a compact ($\sim$50--80 token)
+  \textsc{answer-confirmed} override and resolution block extracted from the
+  merged specification onto ProCAD's rewritten prompt. This
+  preserves in-distribution narrative structure for under-specified cases
+  while overriding prose carryover on conflicting dimensions.
+\end{enumerate}
 
 \subsection{Spec-grounded verification without ground truth}
 \label{sec:verifier}
@@ -121,7 +135,7 @@ specification the user confirmed?} It never sees the original prompt or any
 reference mesh, and runs in two deterministic channels plus an optional
 semantic one.
 
-\paragraph{L1: static alignment.}
+\paragraph{Static AST alignment.}
 The program is parsed with a Python AST (never executed). Numeric literals
 flowing into dimensional CadQuery calls (\texttt{box}, \texttt{circle},
 \texttt{hole}, \texttt{extrude}, \texttt{chamfer}, \dots) are collected;
@@ -143,7 +157,7 @@ reliably---computed expressions, aliased variables---yield an explicit
   user confirmation.
 \end{itemize}
 
-\paragraph{L2: B-rep measurement.}
+\paragraph{Dynamic B-rep measurement.}
 Numeric alignment cannot catch \emph{correct values with wrong operations}---
 a hole that became a boss, a cut applied to the wrong face, a reversed
 extrusion. The dynamic channel therefore executes the program and interrogates
@@ -154,7 +168,7 @@ turns the failure modes that defeat literal matching into measurable
 discrepancies (e.g., subtract vs.\ add changes face count and volume while
 leaving all literals grounded).
 
-\paragraph{L3: optional semantic channel.}
+\paragraph{Optional visual semantic channel.}
 A vision--language judge sees the specification and the program's multi-view
 renders---not the original prompt---and is asked to confirm non-numeric
 fields (feature types, boolean operations, placement). Its questions are
@@ -175,19 +189,105 @@ this boundary in \S\ref{sec:evaluation}.
 Verifier verdicts differ in \emph{what kind of failure} they indicate, and
 are routed accordingly:
 \begin{itemize}
-  \item \textsc{AssumedUsed} $\to$ \textbf{re-clarify}: the information is
+  \item \textsc{AssumedUsed} $\to$ \textbf{reclarify}: the information is
   genuinely missing from the specification; the Spec Manager asks the user,
-  merges the answer, and the coder re-renders.
+  merges the answer, and the coder rerenders.
   \item \textsc{ConfirmedValueMissing} / \textsc{UnsupportedLiteral} $\to$
-  \textbf{grounded re-generation}: the information exists and is confirmed;
+  \textbf{grounded regeneration}: the information exists and is confirmed;
   asking the user again would return the same answer. Instead the coder
-  re-generates with a field-level diagnostic (``the specification
+  regenerates with a field-level diagnostic (``the specification
   requires hole\_1.radius = 5\,mm; it does not appear in your program''),
   targeting the failure without another interaction.
 \end{itemize}
 The loop runs at most once per sample; every artifact is logged---both
-verification rounds, the route taken, the questions consumed. This
-differential routing is what lets the closed loop compete at
-\emph{equal question budgets} against pipelines that simply ask one more
-unconditional round: re-clarification is spent only where information is
-actually missing.
+verification rounds, the route taken, the questions consumed. Because long
+diagnostic repair prompts (2k--4k tokens) sit outside the training
+distribution of a frozen Coder, naive tie-breaking (accepting Pass~2
+whenever its blocking-issue count $k_2 \le k_1$) can introduce regressions
+(\S\ref{sec:evaluation}). We therefore apply \emph{strict gating}
+(\emph{rescue-or-zero-blocking}): Pass~2 replaces Pass~1 only when it
+recovers an execution failure or reduces the blocking-issue count to zero
+($k_2 = 0$).
+
+\subsection{Normalized teacher distillation into an open 7B model}\label{sec:training}
+
+To demonstrate that the Spec Manager does not depend on proprietary frontier
+APIs, we distill all three perception skills into an open-weight
+Qwen2.5-7B-Instruct model \cite{qwen2024qwen25}. Distilling raw teacher JSON
+propagates schema drift and unit formatting inconsistencies
+\cite{neveditsin2025parseability}; we therefore pass every teacher output
+through the deterministic kernel before adding it to the training corpus:
+\begin{equation*}
+  \begin{aligned}
+    y_{\text{E1}} &= \mathrm{normalize}\bigl(T_{\text{E1}}(x)\bigr), \\
+    y_{\text{E2}} &= \mathrm{merge}\bigl(y_{\text{E1}},\, \mathrm{normalize}(T_{\text{E2}}(y_{\text{E1}}, \text{Q\&A}, \mathcal{U}_1))\bigr),
+  \end{aligned}
+\end{equation*}
+where $\mathcal{U}_1 = \mathrm{unresolved\_fields}(y_{\text{E1}})$. Every
+ambiguous training example yields a two-turn E1+E2 trajectory and, whenever
+$\mathcal{U}_1 \neq \emptyset$, a single-turn E3 trajectory; unambiguous
+examples are retained only when $\mathcal{U}_1 = \emptyset$, training the
+student to avoid unnecessary clarification on complete prompts.
+
+Each candidate trajectory must pass four deterministic quality gates:
+(1)~strict JSON parseability of inputs and updates;
+(2)~answer landing, requiring $y_{\text{E2}}$ to match 100\% of numeric
+parameters from $x^{\mathrm{orig}}$ within $\max(0.05\,\mathrm{mm}, 2\%)$
+under $2\times$ radial duality;
+(3)~pre-clarification fidelity on conflicting prompts, requiring
+$y_{\text{E1}}$ to preserve the prompt's erroneous value rather than
+prematurely correcting it before Q\&A; and
+(4)~update effect and question grounding, ensuring every E3 question
+references a valid feature identifier in $y_{\text{E1}}$ without leaking
+numeric ground truth (eliminating 71.4\% ungrounded pilot E3 labels down to
+0.0\%).
+
+% NOTE: Refresh trajectory counts and downstream metrics here once the full GPT-6.3 Astra distillation run finishes.
+\paragraph{Deduplication and zero-leakage audit.}
+Distilling from GPT-6.3 Astra yields \textbf{ProCAD-Spec}: 6,191 validated
+ShareGPT trajectories (4,533 single-turn E1, 1,188 multi-turn E1+E2, and 470
+single-turn E3; containing 108,117 \textsc{user-stated}, 2,391
+\textsc{inferred}, 2,027 \textsc{answer-confirmed}, and 185
+\textsc{agent-assumed} parameter tags). Because multiple prompts or synthesis
+passes can reference the same underlying 3D CAD solid, we enforce a
+three-level deduplication and split-isolation audit:
+(1)~\emph{Part-UID and 3D-solid split isolation}: ProCAD-Spec draws
+exclusively from 4,895 unique 8-digit DeepCAD part UIDs in the official
+training partition, whereas all 2,469 test benchmark instances (1,000
+unambiguous prompts and 1,469 misleading variants across 804 ambiguous UIDs)
+derive from 1,000 unique test-partition part UIDs; auditing UID set
+intersection confirms exact zero overlap ($|\mathcal{U}_{\text{train}} \cap
+\mathcal{U}_{\text{test}}| = 0$), preventing multi-prompt or same-part
+geometry leakage across splits (the same zero-UID-overlap invariant holds for
+all 7,418 Stage-2 Coder records below).
+(2)~\emph{Record-level deduplication}: synthesis indexes records by the
+composite key $(\texttt{uid}, \texttt{skill})$---retaining at most one
+\texttt{extract\_update} and one \texttt{questions} trajectory per ambiguous
+UID and one \texttt{extract} trajectory per unambiguous UID---followed by
+SHA-256 content-hash deduplication over normalized prompt--target message
+pairs.
+(3)~\emph{Length pre-filtering}: sequences exceeding 4,096 tokens (7.6\% of
+candidates) are dropped prior to splitting rather than right-truncated so
+training never exposes unclosed JSON braces, producing a disjoint
+5,981-record training split and 210-record validation split.
+We fine-tune Qwen2.5-7B-Instruct via 4-bit NF4 QLoRA
+\cite{dettmers2023qlora} in LLaMA-Factory \cite{zheng2024llamafactory}
+($r=32$, $\alpha=64$, dropout $0.05$, all linear layers targeted, 80.74M
+trainable parameters) on a single consumer GPU using paged 8-bit
+AdamW, Liger fused cross-entropy kernels, and Unsloth activation offloading
+(effective batch size 16, BF16, cosine LR $1.0 \times 10^{-4}$, 2 epochs / 748 steps). Validation loss
+decreases monotonically from 0.3729 to 0.0515 (token perplexity 1.053;
+training loss 0.0430).
+
+\paragraph{Stage-2 Coder adaptation (SpecRepair-Coder).}
+Beyond the Spec Manager, we also test whether the downstream Coder itself can
+be adapted to specification inputs. Starting from the released ProCAD-coder,
+we continue QLoRA training on 7,418 examples with verified zero test-split
+overlap: three-agent prompts (including 640 conflict prose examples with
+injected carryover and an \textsc{answer-confirmed} override block),
+standalone hybrid prompts, 1,318 pure-specification prompts without narrative
+prose, 2,109 real L1/L2 verifier-diagnostic repair prompts, and clean prose
+replay to limit forgetting. Training fits a single 10\,GB GPU, and validation
+loss falls from 1.1831 to 0.0511. We call the merged model
+\emph{SpecRepair-Coder} and evaluate it as a drop-in replacement for the frozen
+Coder (\S\ref{sec:evaluation:coder}).

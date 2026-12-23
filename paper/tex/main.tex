@@ -7,6 +7,10 @@
 
 \RequirePackage{xurl} % breakable URLs; must load before acmart's hyperref
 \documentclass[acmtog,review,anonymous]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\acmDOI{}
+\acmISBN{}
 
 %% ------------------------------------------------------------------ %%
 %% Markers for unfinished content. Every \RESULT must be replaced by an
@@ -50,7 +54,7 @@
 \begin{document}
 
 \title{Grounded Before Drawn: Provenance-Tracked Specifications and
-  Ground-Truth-Free Verification for Text-to-CAD Agents}
+  Ground-Truth-Free Verification for Text-to-CAD System}
 
 \begin{abstract}
 Proactive clarification has recently entered text-to-CAD pipelines: a
@@ -79,17 +83,41 @@ responses: unresolved assumptions are returned to the user as clarification
 questions, while confirmed requirements omitted or violated by the coder
 trigger diagnostic-grounded regeneration.
 
-On a controlled recreation of the ProCAD misleading-prompt benchmark,
-free-text handoffs exhibit information defects in \RESULT{C1 defect rate}
-of clarified samples. Our specification pipeline reduces this rate to
-\RESULT{C2 defect rate}, improves mean Chamfer distance from
-\RESULT{baseline CD} to \RESULT{our CD} under equal or smaller question
-budgets, and predicts ground-truth geometric failures with
-\RESULT{precision/recall}. We also show that the Spec Manager can be
-distilled into Qwen2.5-7B with kernel-canonicalized labels. Together,
-these results provide evidence that specification fidelity is a measurable
-inference-time signal for geometric correctness, while ground-truth metrics
-remain an offline evaluation tool.
+On the full 2,469-sample ProCAD benchmark (1,000 unambiguous and 1,469
+ambiguous prompts), free-text clarification handoffs retain erroneous
+values (\emph{carryover}) in 14.36\% of ambiguous samples (11.90\% at
+the fact level). Our provenance-tracked Spec Manager reduces carryover
+by $4.7\times$ to 3.06\% (fact-level $7.3\times$ to 1.62\%) and reduces mean Chamfer distance (CD)
+by 50.0\% and 60.6\% on conflicting prompts with one and two issues,
+respectively. Cascading
+ProCAD's fluent rewrite with compact
+\textsc{answer-confirmed} Spec Manager overrides (\emph{Three-Agent
+Cascade}) outperforms both standalone agents across all four ambiguity
+strata, reducing overall 2,469-sample mean CD by 41.8\% ($0.3465 \times
+10^{-3} \to 0.2017 \times 10^{-3}$; ambiguous $0.5319 \times 10^{-3}
+\to 0.2883 \times 10^{-3}$, 98.5\% within the good-geometry threshold).
+At deployment time, ground-truth-free blocking verdicts from our
+dual-channel verifier provide effective risk stratification---flagging
+64.9\% of geometric failures ($\text{CD} \ge 0.5 \times 10^{-3}$) at
+96.3\% negative predictive value on accepted solids and separating
+group mean CD by $3.81\times$ ($4.14\times$ after channel calibration;
+$7.7\times$ on B-rep dimension mismatch, $4.1\times$ on missing
+confirmed values)---while strict closed-loop gating achieves a
+$2.00{:}1$ improvement-to-regression ratio and lowers invalid executions
+to 0.57\%. Finally, we distill the Spec Manager into an open-weight
+Qwen2.5-7B-Instruct model via 4-bit QLoRA using
+6,191 normalized trajectories (ProCAD-Spec) across 4,895 training part
+UIDs with verified zero part-UID overlap against the test split,
+reaching 99.34\%
+post-merge parameter accuracy and 94.00\% confirmed-override accuracy.
+We also continue-train the downstream Coder (SpecRepair-Coder): it
+lowers mean CD on double conflicts to $0.2243 \times 10^{-3}$ and lifts
+execution on prose-free specifications from 53.8\% to 98.58\%, though the
+frozen-Coder cascade remains best overall.
+Together, these results establish specification fidelity as a
+practical deployment-time signal for geometric risk stratification and
+targeted intervention, while
+ground-truth metrics remain an offline evaluation tool.
 \end{abstract}
 
 \keywords{text-to-CAD, multi-agent systems, design specification, provenance,

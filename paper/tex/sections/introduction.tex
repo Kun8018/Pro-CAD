@@ -13,7 +13,7 @@ single round of questions, answered by an oracle user simulator, can recover
 much of the geometry lost to underspecified or conflicting prompts.
 
 Yet the two agents in this pipeline never share structured state. Their
-\textbf{only hand-off is a single piece of free text}---a rewritten
+\textbf{only handoff is a single piece of free text}---a rewritten
 ``standardized prompt'' produced by the clarifier. Whatever the
 question--answer exchange drops or invents is invisible to the coder;
 whatever the coder ignores or improvises is invisible to everyone. There is
@@ -70,29 +70,42 @@ verifier}, and close the loop between them
   \item \textbf{A closed loop with differential routing and a question
   budget (\S\ref{sec:loop}).} A missing \emph{assumption} is routed back to
   the user as a targeted question; a confirmed value the coder dropped is
-  routed forward with a field-level diagnostic for grounded re-generation---
-  the user is never re-asked what they already said. Triggered only on
+  routed forward with a field-level diagnostic for grounded regeneration---
+  the user is never asked again what they already said. Triggered only on
   demand, the loop is designed to improve geometry under the same or smaller
   question budget than an unconditionally extra clarification round.
 \end{enumerate}
 
 We further show the behavior is reproducible without a proprietary model: the
-Spec Manager distills into Qwen2.5-7B with training targets canonicalized by
-the deterministic kernel, so the student cannot learn malformed schemas from
-the teacher (\S\ref{sec:training}).
+Spec Manager distills into Qwen2.5-7B-Instruct with training targets
+normalized by the deterministic kernel (ProCAD-Spec, 6,191 trajectories
+across 4,895 unique parts, zero test overlap), so the student cannot learn
+malformed schemas from the teacher (\S\ref{sec:training}).
 
-In a controlled re-creation of the ProCAD benchmark---underspecification and
-direct-conflict prompts with severity $K{=}1..3$---we find that free-text
-hand-offs lose or invent information in \RESULT{C1 rate} of clarified
-samples, that such defects correlate with degraded Chamfer distance
-(\RESULT{correlation}), and that the provenance specification reduces them to
-\RESULT{C2 rate} while improving mean Chamfer distance from
-\RESULT{E1 CD} to \RESULT{E3 CD} at \RESULT{rounds} average questions.
-Crucially, verifier verdicts predict ground-truth geometric failure with
-\RESULT{precision\slash recall}, establishing the deployment-time signal as a valid
-proxy; and under imperfect (noisy or wrong) user answers---conditions the
-oracle-simulator evaluation cannot examine---our pipeline degrades more
-gracefully (\RESULT{C6 numbers}).
+Across the full 2,469-sample ProCAD benchmark (1,000 unambiguous and 1,469
+ambiguous prompts spanning 1-issue and 2-issue under-specification and
+direct conflict), we find that free-text handoffs retain erroneous values
+(\emph{carryover}) in 14.36\% of clarified ambiguous samples (11.90\% at the
+fact level, alongside 14.16\% dropped and 13.27\% unsupported defects). Our
+distilled 7B Spec Manager reduces carryover by $4.7\times$ to 3.06\%
+(fact-level $7.3\times$ to 1.62\%) and reduces mean Chamfer distance
+by 50.0\% and 60.6\% on conflicting prompts with one and two issues,
+respectively, while revealing a structural complementarity: standalone
+Spec Manager excels on conflicts whereas ProCAD excels on
+under-specified prose completion for a frozen Coder. Cascading
+ProCAD with compact \textsc{answer-confirmed} Spec Manager
+overrides (\emph{Three-Agent Cascade}) outperforms both standalone agents
+across all four ambiguity strata, reducing overall 2,469-sample mean Chamfer
+distance by 41.8\% ($0.3465 \times 10^{-3} \to 0.2017 \times 10^{-3}$;
+ambiguous $0.5319 \times 10^{-3} \to 0.2883 \times 10^{-3}$). Crucially,
+ground-truth-free blocking verdicts from our dual-channel verifier provide
+effective deployment-time risk stratification---recalling 64.9\% of
+geometric failures ($\text{CD} \ge 0.5 \times 10^{-3}$) at 96.3\% negative
+predictive value on accepted solids and separating group mean CD by
+$3.81\times$ ($4.14\times$ after channel calibration; $7.7\times$ on B-rep
+dimension mismatch and $4.1\times$ on missing confirmed values)---motivating
+strict closed-loop acceptance gating ($2.00{:}1$ improvement-to-regression
+ratio, 0.57\% invalid-execution rate).
 
 The central conceptual move is a separation the current literature conflates:
 \emph{specification fidelity} (does the program realize what the user
@@ -118,7 +131,7 @@ complements rather than competitors.
   \caption{Pipeline overview. The specification is the single source of
   truth: it is grounded in the user's prompt and clarification answers,
   rendered for the coder, and used as the verification reference at
-  deployment time, replacing the free-text hand-off and the ground-truth
+  deployment time, replacing the free-text handoff and the ground-truth
   mesh.}
   \label{fig:overview}
 \end{figure}

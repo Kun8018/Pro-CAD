@@ -1,89 +1,381 @@
 \section{Evaluation}\label{sec:evaluation}
 
-The evaluation answers five questions. (E1)~Do free-text hand-offs lose
-information measurably? (E2)~Does the provenance specification reduce those
-defects, and does reducing them improve geometry? (E3)~Is the
-deployment-time verifier a valid proxy for ground-truth geometric failure?
-(E4)~Does the closed loop win at equal question budgets? (E5)~Does the
-pipeline survive imperfect users and an open 7B Spec Manager?
+Our evaluation answers four empirical questions:
+(E1)~Do free-text clarification handoffs exhibit measurable information
+defects across the full benchmark, and does our provenance-tracked Spec
+Manager reduce them?
+(E2)~How do standalone Spec Manager and the Three-Agent Cascade compare
+against ProCAD in fully matched 2,469-sample geometric accuracy?
+(E3)~Does the ground-truth-free dual-channel verifier provide effective
+deployment-time risk stratification at scale, and how should closed-loop
+Pass-2 gating be designed?
+(E4)~Does an open-weight 7B distilled Spec Manager preserve schema and
+provenance fidelity, and is provenance itself necessary beyond structure?
 
 \subsection{Setup}\label{sec:evaluation:setup}
 
-\paragraph{Benchmark.}
-We recreate the ProCAD benchmark: misleading variants at severity
-$K{\in}\{1,2,3\}$ for both families (\texttt{underspec},
-\texttt{conflict}), plus clean samples ($K{=}0$), each with
-ground-truth questions, answers, program, and mesh.
-\TODO{state sample counts per family and severity; confirm that baseline
-numbers reproduce the released ProCAD checkpoints under our evaluation
-settings; specify the question-budget accounting (what counts as a
-question, per system); state that all systems are compared on identical
-samples with identical Chamfer settings (8192 points, normalization,
-thresholds).}
+\paragraph{Benchmark and protocol.}
+We evaluate on the complete official ProCAD test split \cite{procad}
+($N=2,469$ samples): 1,000 unambiguous prompts and 1,469 ambiguous variants
+stratified by issue type and count---Conflicting, 1 issue (314);
+Conflicting, 2 issues (90); Under-specified, 1 issue (427); and
+Under-specified, 2 issues (638). All systems are evaluated under an
+identical Gold-Answer protocol, an identical frozen 4-bit greedy
+ProCAD-coder checkpoint, and identical 8,192-point bidirectional Chamfer
+distance (CD, reported in $\times 10^{-3}$), alongside invalid-execution
+rate (InvR\%) and good-geometry rate (Good\%, CD $< 0.5 \times 10^{-3}$).
+For controlled ablations and intrinsic checks, we additionally audit the
+210-sample held-out validation split (val210, 247 assistant turns) and an
+80-sample stratified test subset (test80, 20 per ambiguity stratum).
 
-\paragraph{Systems.}
-All systems share the same coder and test split; only the pre-code stages
-differ:
+\paragraph{Systems compared.}
+All systems share the same frozen ProCAD-coder and test split; only the
+pre-code specification and verification stages differ:
 \begin{itemize}\setlength\itemsep{0.1em}
-  \item[\textbf{E0}] single coder, misleading prompt (single-agent baseline);
-  \item[\textbf{E1}] ProCAD clarification, one round (original pipeline);
-  \item[\textbf{E2}] Spec Manager, no verification loop, one unconditional
-  extra question round (budget-matched control);
-  \item[\textbf{E3}] full closed loop (verifier-triggered re-clarification /
-  re-generation);
-  \item[\textbf{E4}] E3 with provenance tags stripped (ablation:
-  structure without provenance);
-  \item[\textbf{E5}] E3 with the distilled Qwen2.5-7B Spec Manager replacing
-  the teacher.
+  \item \textbf{ProCAD (baseline):} One-round proactive
+  clarification producing a free-text \emph{standardized prompt}
+  \cite{procad}.
+  \item \textbf{Spec Manager (standalone):} Our distilled 7B Spec Manager
+  with deterministic kernel merging, rendered as a hybrid IR (original
+  prompt + provenance-tagged specification footer).
+  \item \textbf{Three-Agent Cascade:} ProCAD's fluent rewrite
+  appended with a compact ($\sim$50--80 token) \textsc{answer-confirmed}
+  override block from our Spec Manager (\S\ref{sec:handoff}).
+  \item \textbf{No-provenance ablation:} Standalone Spec Manager with
+  provenance tags stripped from the rendered IR.
+  \item \textbf{Closed-loop verification:} Spec Manager paired with one round of
+  ground-truth-free AST and B-rep verification and diagnostic
+  regeneration under three Pass-2 acceptance policies.
 \end{itemize}
 
-\paragraph{User conditions.}
-Oracle (answers from ground truth, the original protocol), \emph{novice}
-(approximate values, partial answers), and \emph{confused} (wrong values
-confidently stated). The latter two use the ProCAD persona machinery on the
-answering side, exposing the oracle assumption the original evaluation makes.
+\subsection{Intrinsic Audit and Provenance Ablation (E4)}\label{sec:evaluation:intrinsic}
 
-\paragraph{Metrics.}
-Geometry: Chamfer distance (8192-point, normalized, the original protocol),
-normal consistency (NC), edge Chamfer distance (ECD) \cite{cadfs}, volume
-IoU, and program validity with failure-type classification (compile /
-geometry / success). Defects: per-class rates of \textsc{Dropped},
-\textsc{Unsupported}, \textsc{Carryover} (\S\ref{sec:formulation}) via a
-deterministic numeric channel cross-checked by a fact-level LLM audit.
-Interaction: questions and LLM calls per sample. Proxy validity:
-precision\slash recall of verifier verdicts against a Chamfer failure threshold,
-with a \RESULT{N}-sample human-labeled gold set for calibration.
+Table~\ref{tab:intrinsic} summarizes the intrinsic field-level audit of our
+7B QLoRA Spec Manager on val210 and test80. Across 2,070 audited parameters,
+the student emits zero illegal provenance tags. E1 provenance exact-match
+on aligned fields reaches 97.75\% (998/1,021), E2 post-merge canonical
+parameter agreement reaches 99.34\% (300/302), clarified
+\textsc{answer-confirmed} overrides reach 94.00\% (47/50), E3 achieves
+100.00\% exact question-count matching (12/12), and E2 JSON parseability on
+test80 at 2,560 max new tokens is 100.00\% (80/80).
 
-\subsection{Results}\label{sec:evaluation:defect}
+On test80, stripping provenance tags from the identical structured IR
+degrades mean CD by 30.5\% ($10.185 \times 10^{-3} \to 13.294 \times
+10^{-3}$; Conflicting, 2 issues median CD $0.211 \to 7.317$) and increases
+carryover from 5.00\% to 7.50\%, confirming that explicit provenance
+tracking adds value beyond structured formatting alone. Meanwhile, passing
+a standalone bullet-list specification without narrative context achieved
+only 53.8\% execution on frozen ProCAD-coder, whereas our hybrid IR
+restored 98.8\% execution success.
 
-\paragraph{Hand-off defects exist and correlate with geometry.}
-\RESULT{Table: defect rates per class and per $K$/family for E1 vs.\ E2/E3;
-mean Chamfer of defective vs.\ clean samples.}
+\begin{table}[t]
+\centering
+\caption{Intrinsic field-level audit of the distilled 7B QLoRA Spec Manager
+  on val210 and test80.}
+\label{tab:intrinsic}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Validation Audit Metric (val210 / test80)} & \textbf{Hits / Total} & \textbf{Rate} \\
+\midrule
+E2 test JSON parseability (max new tokens $= 2560$) & 80 / 80 & \textbf{100.00\%} \\
+Val strict JSON syntax (all / unclipped at 1536) & 216 / 247 & 87.5\% (96.8\%) \\
+E1 provenance exact-match (on aligned fields) & 998 / 1,021 & 97.75\% \\
+\textbf{E2 post-merge canonical parameter match} & \textbf{300 / 302} & \textbf{99.34\%} \\
+\textbf{E2 clarified \textsc{answer-confirmed} override} & \textbf{47 / 50} & \textbf{94.00\%} \\
+E3 misleading exact question-count match & 12 / 12 & \textbf{100.00\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
-\paragraph{Provenance reduces defects and improves geometry.}
-\RESULT{Table: E0--E5 $\times$ $\{$CD, NC, ECD, IoU, validity$\}$; the
-four-quadrant report (spec-fail\slash CD-bad etc.) with the honest third quadrant.}
+\subsection{IR Defect Audit Across All 1,469 Ambiguous Cases (E1)}\label{sec:evaluation:defect}
 
-\paragraph{The verifier is a valid proxy.}
-\RESULT{Table: verdict precision\slash recall vs.\ Chamfer-thresholded failure;
-L1-only vs.\ L1+L2; the L2 contribution on the ``value-correct,
-operation-wrong'' subset.}
+Auditing all 1,469 ambiguous test cases (2,463 grounded source facts)
+confirms that free-text handoffs suffer substantial information loss even
+under gold clarification answers. ProCAD exhibits 14.16\%
+\textsc{Dropped} samples (9.87\% facts), 13.27\% \textsc{Unsupported}
+samples (11.53\% facts), and \textbf{14.36\%} \textsc{Carryover} samples
+(211/1,469; 11.90\% facts). As shown in Table~\ref{tab:carryover} and
+Figure~\ref{fig:eval}(b), our provenance-tracked Spec Manager reduces
+sample-level carryover by \textbf{4.7$\times$} to \textbf{3.06\%}
+(45/1,469) and fact-level carryover by \textbf{7.3$\times$} to
+\textbf{1.62\%}, consistently across every ambiguity stratum.
 
-\paragraph{Equal-budget comparison.}
-\RESULT{Table: E3 vs.\ E2 at matched question budgets; questions-per-sample
-distribution.}
+\begin{table}[t]
+\centering
+\caption{Full-split IR carryover rate across all 1,469 ambiguous test cases
+  (sample-level \%). Spec Manager reduces carryover $4.7\times$ overall
+  ($7.3\times$ at the fact level: $11.90\% \to 1.62\%$).}
+\label{tab:carryover}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Ambiguity Stratum ($N$)} & \textbf{ProCAD (prose)} & \textbf{SpecMgr (merge)} & \textbf{Reduction} \\
+\midrule
+Conflicting, 1 issue (314) & 12.74\% & \textbf{4.46\%} & $2.9\times$ \\
+Conflicting, 2 issues (90) & 12.22\% & \textbf{3.33\%} & $3.7\times$ \\
+Under-specified, 1 issue (427) & 14.75\% & \textbf{2.81\%} & $5.2\times$ \\
+Under-specified, 2 issues (638) & 15.20\% & \textbf{2.51\%} & $6.1\times$ \\
+\midrule
+\textbf{Ambiguous All (1,469)} & 14.36\% & \textbf{3.06\%} & \textbf{4.7$\times$} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
-\paragraph{Imperfect users and the open model.}
-\RESULT{Table: oracle\slash novice\slash confused $\times$ $\{$E1, E3$\}$; E5 vs.\ E3
-teacher-student gap; cost per sample.}
+\subsection{Fully Matched 2,469-Sample Comparison and Three-Agent Cascade (E2)}\label{sec:evaluation:main}
+
+Table~\ref{tab:full2469} and Figure~\ref{fig:eval}(a) report our fully
+matched 2,469-sample geometric comparison. Three findings emerge:
+\begin{enumerate}
+  \item \textbf{Conflict dominance of Spec Manager:} Eliminating prose
+  carryover allows the standalone Spec Manager to reduce mean CD by 50.0\%
+  on Conflicting, 1 issue ($0.493 \to 0.246$) and 60.6\% on Conflicting, 2
+  issues ($1.300 \to 0.512$), while reaching $0.618$ overall mean CD
+  (surpassing the $0.63$ reported by ProCAD \cite{procad}).
+  \item \textbf{Under-specification trade-off on a frozen Coder:}
+  Standalone Spec Manager underperforms ProCAD on the two
+  under-specified strata ($0.850$ vs.\ $0.307$ and $1.527$ vs.\ $0.593$;
+  though medians match closely at $0.074/0.078$ vs.\ $0.073/0.071$) because
+  the frozen ProCAD-coder expects complete, in-distribution narrative prose
+  when omitted dimensions are filled.
+  \item \textbf{Super-additive Three-Agent Cascade:} Appending our Spec
+  Manager's compact \textsc{answer-confirmed} override block onto
+  ProCAD's fluent rewrite outperforms both standalone agents
+  across \emph{all four} ambiguity strata without modifying the frozen
+  Coder---reducing overall 2,469-sample mean CD by \textbf{41.8\%}
+  ($0.3465 \times 10^{-3} \to 0.2017 \times 10^{-3}$, Good rate 98.5\%)
+  and ambiguous-all mean CD by \textbf{45.8\%} ($0.5319 \times 10^{-3} \to
+  0.2883 \times 10^{-3}$).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Fully matched 2,469-sample mean CD ($\times 10^{-3}$) under the
+  Gold-Answer protocol (Unambiguous Upper Bound: $0.0781$, Med $0.0707$).
+  InvR: invalid-execution rate. Three-Agent Cascade outperforms both
+  standalone agents on every stratum.}
+\label{tab:full2469}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Stratum ($N$)} & \textbf{ProCAD} & \textbf{SpecMgr} & \textbf{3-Agent} & \textbf{$\Delta$ vs.\ ProCAD} \\
+\midrule
+Conflicting, 1 issue (314) & 0.493 & 0.246 & \textbf{0.219} & \textbf{$-$55.6\%} \\
+Conflicting, 2 issues (90) & 1.300 & 0.512 & \textbf{0.496} & \textbf{$-$61.8\%} \\
+Under-specified, 1 issue (427) & 0.307 & 0.850 & \textbf{0.240} & \textbf{$-$21.7\%} \\
+Under-specified, 2 issues (638) & 0.593 & 1.527 & \textbf{0.325} & \textbf{$-$45.2\%} \\
+Unambiguous (1,000) & 0.075 & 0.075 & \textbf{0.075} & -- \\
+\midrule
+\textbf{Ambiguous All (1,469)} & 0.532 & 0.991 & \textbf{0.288} & \textbf{$-$45.8\%} \\
+\textbf{Overall (2,469)} & 0.347 & 0.618 & \textbf{0.202} & \textbf{$-$41.8\%} \\
+\quad Median CD / InvR\% & 0.072 / 0.16\% & 0.075 / 0.61\% & \textbf{0.073 / 0.24\%} & Good: \textbf{98.5\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{fig_eval_cd.pdf}
+  \caption{(a) Fully matched 2,469-sample mean CD ($\times 10^{-3}$)
+  demonstrating structural complementarity between ProCAD and
+  Spec Manager, and super-additive gains of the Three-Agent Cascade across
+  all strata. (b) Full-1,469 IR carryover rate: deterministic provenance
+  merging reduces error retention $4.7\times$ relative to free-text prose.}
+  \label{fig:eval}
+\end{figure*}
+
+\subsection{GT-Free Verifier Risk Stratification and Closed-Loop Gating (E3)}\label{sec:evaluation:verifier}
+
+On test80, one round of diagnostic regeneration reduced mean CD by
+62.4\% ($2.693 \times 10^{-3} \to 1.013 \times 10^{-3}$, $21.2\times$
+mean-CD separation). Scaling to all 1,469 ambiguous samples
+(Tables~\ref{tab:verifier_cls} and~\ref{tab:gating}) evaluates the verifier
+both at the group level and as a per-sample failure detector, exposing three
+findings:
+\begin{enumerate}
+  \item \textbf{Group-level risk stratification and channel calibration:}
+  Of the 1,469 ambiguous prompts, Pass~1 produces 1,454 valid B-rep solids
+  and 15 execution failures (1.02\% InvR). Among the 1,454 valid solids,
+  accepted samples with zero blocking issues ($n=963$) average
+  $0.5089 \times 10^{-3}$ versus $1.9376 \times 10^{-3}$ for flagged solids
+  ($n=491$, \textbf{3.81$\times$} separation; adding the 15 execution
+  failures yields 506 flagged prompts overall). Per-code stratification shows
+  \textsc{BRepDimMismatch} ($n=149$) averages $3.9313$ (\textbf{7.7$\times$})
+  and \textsc{ConfirmedValueMissing} ($n=306$) averages $2.0788$
+  (\textbf{4.1$\times$}), whereas \textsc{BRepRadiusMissing} ($n=241$, mean
+  CD $0.6180$) triggers false positives on non-cylindrical profiles;
+  downgrading it to a non-blocking warning (\emph{calibrated} L1+L2) flags
+  422 prompts (28.7\%) and raises group separation to \textbf{4.14$\times$}
+  ($2.1843$ vs.\ $0.5277$).
+  \item \textbf{Per-sample failure discrimination and channel complementarity:}
+  Defining true failure on all $N=1,469$ ambiguous prompts as violating the
+  good-geometry threshold ($\text{CD} \ge 0.5 \times 10^{-3}$ or execution
+  failure: 111 true positives, 7.56\% base rate; 94 cases or 6.40\% at
+  $\text{CD} \ge 1.0 \times 10^{-3}$), Table~\ref{tab:verifier_cls} reports
+  per-sample classification metrics with 95\% Wilson confidence intervals.
+  L1 AST alone recalls 39.6\% of failures ($44/111$, CI $[31.0, 48.9]$) and
+  calibrated L2 B-rep alone recalls 38.7\% ($43/111$, CI $[30.2, 48.0]$) at
+  26.2\% precision ($3.5\times$ base rate, $6.00\times$ CD separation).
+  Combining both calibrated channels raises failure recall to \textbf{64.9\%}
+  ($\text{TP}=72, \text{FN}=39, \text{FP}=350, \text{TN}=1,008$; CI
+  $[55.6, 73.1]$; also 64.9\% or $61/94$ at $\text{CD} \ge 1.0 \times
+  10^{-3}$) with 74.2\% specificity and \textbf{96.3\% negative predictive
+  value} ($1,008/1,047$ accepted prompts achieve good geometry). Because the
+  failure base rate is 7.56\%, per-sample precision is modest (17.1\%, CI
+  $[13.8, 20.9]$, $2.3\times$ base rate); we therefore frame the verifier as
+  a conservative \emph{risk-stratification and routing trigger}, not a
+  calibrated per-sample failure-probability predictor.
+  \item \textbf{Transparent Pass-2 accounting and strict gating:}
+  To prevent subset-selection bias, every Pass-2 row in
+  Table~\ref{tab:gating} evaluates over the \emph{entire} benchmark split by
+  retaining Pass~1 whenever Pass~2 is not accepted: all three Pass-2 rules
+  rescue 1 Pass-1 execution failure ($2,454 \to 2,455$ valid solids overall,
+  InvR $0.61\% \to 0.57\%$; $1,454 \to 1,455$ valid ambiguous solids, InvR
+  $1.02\% \to 0.95\%$), so every Pass-2 `Ambig.\ Mean' shares denominator
+  $n=1,455$ and every `Overall Mean' shares denominator $n=2,455$. Naive
+  tie-breaking ($k_2 \ge k_1$) replaces 636 programs (319 lower CD, 13 exact
+  CD ties, 1 rescued execution, 303 higher CD) and degrades overall mean CD
+  ($0.6179 \to 0.8694$) because long repair prompts (2k--4k tokens) shift the
+  frozen Coder's input distribution. Restricting acceptance to
+  \emph{rescue-or-zero-blocking} replaces exactly 40 programs (26 lower CD, 0
+  ties, 1 rescued execution, 13 higher CD), achieving a \textbf{2.00:1}
+  win-to-loss ratio while preserving overall mean CD ($0.6236$).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Per-sample failure detection across all $N=1,469$ ambiguous prompts
+  at failure threshold $\text{CD} \ge 0.5 \times 10^{-3}$ (or invalid
+  execution; 111 true failures, 7.56\% base rate). 95\% Wilson CIs in
+  brackets.}
+\label{tab:verifier_cls}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Verifier Channel} & \textbf{Flagged} & \textbf{CD Ratio} & \textbf{Recall \% [95\% CI]} & \textbf{Prec.\ \% [95\% CI]} & \textbf{Spec.\ / NPV} \\
+\midrule
+L1 AST only & 308 (21.0\%) & $2.94\times$ & 39.6 [31.0, 48.9] & 14.3 [10.8, 18.6] & 80.6\% / 94.2\% \\
+L2 B-rep (raw) & 371 (25.3\%) & $2.96\times$ & 51.4 [42.2, 60.5] & 15.4 [12.1, 19.4] & 76.9\% / 95.1\% \\
+L2 B-rep (calib.) & 164 (11.2\%) & $\mathbf{6.00\times}$ & 38.7 [30.2, 48.0] & \textbf{26.2} [20.1, 33.4] & \textbf{91.1\%} / 94.8\% \\
+L1 + L2 (raw) & 506 (34.4\%) & $3.81\times$ & \textbf{67.6} [58.4, 75.6] & 14.8 [12.0, 18.2] & 68.3\% / \textbf{96.3\%} \\
+\textbf{L1 + L2 (calib.)} & \textbf{422 (28.7\%)} & $4.14\times$ & 64.9 [55.6, 73.1] & 17.1 [13.8, 20.9] & 74.2\% / \textbf{96.3\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Full-split Pass-1 risk stratification ($n=1,454$ valid Pass-1
+  ambiguous solids; 15 Pass-1 invalid executions) and Pass-2 closed-loop
+  gating accounting (CD $\times 10^{-3}$). For Pass-2 rows, $N_{\text{rep}}$
+  sums strictly to \emph{Better / Tie+Rescue / Worse}; unreplaced samples
+  keep Pass~1, so all Pass-2 means share fixed full-split denominators
+  ($n=1,455/1,469$ valid ambiguous solids; $n=2,455/2,469$ overall, InvR
+  $=0.57\%$).}
+\label{tab:gating}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Verifier Stratum / Pass-2 Gating Rule} & \textbf{$N$ / $N_{\text{rep}}$} & \textbf{Better / Tie+Resc.\ / Worse} & \textbf{Ambig.\ Mean} & \textbf{Overall Mean} \\
+\midrule
+Pass-1 Accepted (0 blocking, valid solids) & 963 & -- & \textbf{0.5089} & -- \\
+Pass-1 Flagged ($\ge 1$ blocking, valid solids) & 491 & -- & 1.9376 & ($3.81\times$) \\
+\quad \textsc{BRepDimMismatch} / \textsc{ConfirmedMissing} & 149 / 306 & -- & 3.93 / 2.08 & ($7.7\times / 4.1\times$) \\
+Pass-1 Open-Loop Full Split ($n=1454$ / $2454$) & 1,454 & -- & 0.9914 & 0.6179 \\
+\midrule
+Pass-2 Default tie-replace ($k_2 \ge k_1$) & 636 & 319 / 13+1 / 303 & 1.4155 & 0.8694 \\
+Pass-2 Strict lower ($k_2 < k_1$) & 60 & 34 / 1+1 / 24 & 1.1553 & 0.7152 \\
+\textbf{Pass-2 Strict (rescue or $k_2 = 0$)} & \textbf{40} & \textbf{26 / 0+1 / 13} & \textbf{1.0007} & \textbf{0.6236} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Controlled Causal Attribution and Coder Adaptation}\label{sec:evaluation:coder}
+
+Because the Three-Agent Cascade and Stage-2 SpecRepair-Coder modify distinct
+stages of the pipeline, Table~\ref{tab:coder} crosses four front-end
+representations---prose-free \emph{Pure Spec}, \emph{SpecMgr Hybrid}
+(misleading prose + full specification), \emph{ProCAD} (rewritten prose), and
+\emph{Three-Agent} (ProCAD prose + compact 50--80 token
+\textsc{answer-confirmed} overrides)---with both the frozen ProCAD-coder and
+SpecRepair-Coder across all 2,469 samples, isolating five causal factors:
+\begin{enumerate}
+  \item \textbf{Provenance tags vs.\ structure alone (fixed Coder, fixed
+  length):} On test80 prose-free specifications (\S\ref{sec:evaluation:intrinsic}),
+  retaining provenance tags over an otherwise identical structured list cuts
+  carryover from 7.50\% to 5.00\% and mean CD by 23.4\% ($13.29 \to 10.18
+  \times 10^{-3}$).
+  \item \textbf{Narrative context vs.\ pure specification (fixed frozen
+  Coder):} Pure Spec executes on only 53.8\% of samples with the frozen
+  Coder, whereas prepending narrative prose in SpecMgr Hybrid lifts full-split
+  execution to 99.39\% ($0.618 \times 10^{-3}$ overall CD).
+  \item \textbf{Compact confirmed overrides vs.\ full-spec footer (fixed
+  frozen Coder):} Appending only the 50--80 token \textsc{answer-confirmed}
+  override block onto ProCAD's fluent prose (\emph{Three-Agent}, $0.202$)
+  outperforms both ProCAD prose alone ($0.347$, $-41.8\%$) and SpecMgr
+  Hybrid's full-spec footer ($0.618$, $-67.3\%$), confirming that gains come
+  from surgical provenance-ranked conflict overriding without perturbing
+  in-distribution prose on under-specified prompts.
+  \item \textbf{Coder adaptation holding front end fixed:} Swapping the
+  frozen Coder for SpecRepair-Coder (\S\ref{sec:training}) independently
+  improves ProCAD prose by 9.2\% overall ($0.347 \to 0.315$; $-56.2\%$ and
+  $-63.4\%$ on 1- and 2-issue conflicts), lifts prose-free Pure Spec
+  execution from 53.8\% to \textbf{98.58\%} ($2,434/2,469$, median CD
+  $0.082$), and drives Three-Agent double-conflict CD down by \textbf{54.8\%}
+  to \textbf{0.2243} ($5.80\times$ below ProCAD's $1.300$). However, the
+  frozen-Coder cascade remains best overall ($0.202$ vs.\ $0.352$) because
+  co-training on 1,318 coordinate-free Pure Spec examples dilutes
+  under-specified prose coordinates ($0.240 \to 0.745$ on 1-issue
+  under-specified prompts).
+  \item \textbf{Closed-loop gating holding front end and Coder fixed:} Strict
+  \emph{rescue-or-zero} gating improves the Pass-2 win/loss ratio from
+  $1.05{:}1$ to $2.00{:}1$ and rescues execution failures ($0.61\% \to
+  0.57\%$ InvR) without modifying either agent.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Controlled Front-End $\times$ Coder factorized ablation across all
+  2,469 samples (mean CD $\times 10^{-3}$ and invalid-execution rate InvR\%,
+  Gold-Answer protocol; $^\dagger$Pure Spec $\to$ frozen evaluated on
+  test80). Best per stratum in bold.}
+\label{tab:coder}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Front-End IR} & \textbf{Coder} & \textbf{Conf.\ 1/2} & \textbf{Under.\ 1/2} & \textbf{Ambig.} & \textbf{Overall} & \textbf{InvR\%} \\
+\midrule
+Pure Spec (no prose) & Frozen$^\dagger$ & 8.69 / 15.14 & 7.47 / 10.01 & 10.18 & -- & 46.2\% \\
+Pure Spec (no prose) & SpecRepair & 2.27 / 1.35 & 2.85 / 6.17 & 4.061 & 2.424 & 1.42\% \\
+\midrule
+SpecMgr Hybrid & Frozen & 0.246 / 0.512 & 0.850 / 1.527 & 0.991 & 0.618 & 0.61\% \\
+SpecMgr Hybrid & SpecRepair & 0.280 / 0.470 & 1.057 / 2.356 & 1.417 & 0.870 & 0.73\% \\
+\midrule
+ProCAD (prose) & Frozen & 0.493 / 1.300 & 0.307 / 0.593 & 0.532 & 0.347 & \textbf{0.16\%} \\
+ProCAD (prose) & SpecRepair & \textbf{0.216} / 0.475 & 0.369 / 0.685 & 0.479 & 0.315 & 0.53\% \\
+\midrule
+\textbf{3-Agent (prose+override)} & \textbf{Frozen} & 0.219 / 0.496 & \textbf{0.240 / 0.325} & \textbf{0.288} & \textbf{0.202} & 0.24\% \\
+3-Agent (prose+override) & SpecRepair & 0.244 / \textbf{0.224} & 0.745 / 0.598 & 0.543 & 0.352 & 0.57\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
 
 \subsection{Limitations}\label{sec:evaluation:limits}
 
-The specification covers stated intent only; errors outside it (wrong global
-topology the user never described) are invisible to the verifier and must
-still be caught by similarity metrics offline. The feature-type vocabulary
-bounds what the schema can express. On underspecified samples where the user
-lawfully confirms values that differ from dataset ground truth, Chamfer
-against the dataset mesh is not the right yardstick; we report
-specification-grounded references for these cases
-(\S\ref{sec:discussion}).
+The specification covers stated intent only; errors outside it (wrong
+global topology the user never described) are invisible to the verifier and
+must still be caught by similarity metrics offline. The feature-type
+vocabulary bounds what the schema can express, and the current B-rep
+auditor focuses primarily on sketch--extrude solids. Finally, our full
+2,469-sample benchmark evaluates under the Gold-Answer protocol; our
+Stage-2 Coder adaptation only partly helps and is not yet better than the
+frozen-Coder cascade overall. Evaluating imperfect (novice/confused) user
+simulators, activating the visual semantic channel, and aligning the Coder
+with on-policy verifier feedback (for example preference learning) without
+pure-specification dilution remain important directions for future work.

@@ -21,10 +21,13 @@
   year      = {2024}
 }
 
-@inproceedings{fusion360,
-  author    = {Willis, Karl D. D. and Pu, Yewen and Luo, Jia and Chu, Hang and Du, Tao and Rusinkiewicz, Szymon and Matusik, Wojciech},
-  title     = {{Fusion 360 Gallery}: A Dataset and Environment for Programmatic {CAD} Construction from Human Image Sequences},
-  booktitle = {ACM Transactions on Graphics (SIGGRAPH)},
+@article{fusion360,
+  author    = {Willis, Karl D. D. and Pu, Yewen and Luo, Jieliang and Chu, Hang and Du, Tao and Lambourne, Joseph G. and Solar-Lezama, Armando and Matusik, Wojciech},
+  title     = {{Fusion 360 Gallery}: A Dataset and Environment for Programmatic {CAD} Construction from Human Design Sequences},
+  journal   = {ACM Transactions on Graphics},
+  volume    = {40},
+  number    = {4},
+  pages     = {54:1--54:24},
   year      = {2021}
 }
 
@@ -57,13 +60,6 @@
   author    = {Li, X. G. and Sun, Y. W. and Sha, Z. H.},
   booktitle = {Proceedings of the 36th International Conference on Design Theory and Methodology},
   year      = {2024}
-}
-
-@inproceedings{texttocad_vl,
-  title     = {Text-to-{CAD}: Aligning Parametric {CAD} Data with Natural Language via Vision-Language Models and Human Annotation},
-  author    = {{Text-to-CAD authors}},
-  year      = {2025},
-  note      = {VERIFY venue and authors}
 }
 
 @inproceedings{cadgpt,
@@ -118,9 +114,9 @@
 @inproceedings{cadfusion,
   author    = {Wang, Ruiyu and Yuan, Yu and Sun, Shizhao and Bian, Jiang},
   title     = {Text-to-{CAD} Generation Through Infusing Visual Feedback in Large Language Models},
-  booktitle = {International Conference on Machine Learning (ICML)},
+  booktitle = {Proceedings of the 42nd International Conference on Machine Learning (ICML)},
   year      = {2025},
-  note      = {\url{https://arxiv.org/abs/2501.19054}}
+  url       = {https://icml.cc/virtual/2025/poster/46007}
 }
 
 @inproceedings{cadfactory,
@@ -137,11 +133,12 @@
   year      = {2026}
 }
 
-@article{futurecad,
+@inproceedings{futurecad,
   title     = {Towards High-Fidelity {CAD} Generation via {LLM}-Driven Program Generation and Text-Based {B-Rep} Primitive Grounding},
   author    = {Li, Jiahao and Zhang, Qingwang and Chen, Qiuyu and Qiu, Guozhan and Lou, Yunzhong and Zhou, Xiangdong},
-  journal   = {arXiv preprint arXiv:2603.11831},
-  year      = {2026}
+  booktitle = {Proceedings of the 43rd International Conference on Machine Learning (ICML)},
+  year      = {2026},
+  url       = {https://openreview.net/forum?id=jfOhTGs5G5}
 }
 
 @inproceedings{seekcad,
@@ -190,19 +187,20 @@
   year      = {2026}
 }
 
-@article{nehme2025lamp,
+@inproceedings{nehme2025lamp,
   title     = {{LAMP}: Data-Efficient Linear Affine Weight-Space Models for Parameter-Controlled 3D Shape Generation and Extrapolation},
-  author    = {Nehme, Ghadi and Zhang, Yanxia and Shu, Dule and Klenk, Matt and Ahmed, Faez},
-  journal   = {arXiv preprint arXiv:2510.22491},
-  year      = {2025}
+  author    = {Nehme, Ghadi and Zhang, Yanxia and Shu, Dule and Klenk, Matthew and Ahmed, Faez},
+  booktitle = {Proceedings of the 43rd International Conference on Machine Learning (ICML)},
+  year      = {2026},
+  url       = {https://ghadinehme.com/lamp.github.io/}
 }
 
 @inproceedings{procad,
   author    = {Yuan, Bo and Zhao, Zelin and Molodyk, Petr and Hu, Bin and Chen, Yongxin},
   title     = {Clarify Before You Draw: Proactive Agents for Robust Text-to-{CAD} Generation},
-  journal   = {arXiv preprint arXiv:2602.03045},
+  booktitle = {Proceedings of the 43rd International Conference on Machine Learning (ICML)},
   year      = {2026},
-  note      = {ICML 2026. VERIFY final venue fields}
+  url       = {https://icml.cc/virtual/2026/poster/66672}
 }
 
 @article{cadmllm,
@@ -283,13 +281,32 @@
   author    = {Fan, Haoqiang and Su, Hao and Guibas, Leonidas},
   title     = {A Point Set Generation Network for 3D Object Reconstruction from a Single Image},
   booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
-  year      = {2017},
-  note      = {Canonical reference for the Chamfer distance point-cloud metric}
+  year      = {2017}
 }
 @inproceedings{clarify_general,
   author    = {Aliannejadi, Mohammad and others},
   title     = {Asking Clarifying Questions in Open-Domain Conversational Search},
   booktitle = {Proceedings of SIGIR},
-  year      = {2019},
-  note      = {VERIFY: representative citation for proactive clarification}
+  year      = {2019}
+}
+
+@inproceedings{dettmers2023qlora,
+  author    = {Dettmers, Tim and Pagnoni, Artidoro and Holtzman, Ari and Zettlemoyer, Luke},
+  title     = {{QLoRA}: Efficient Finetuning of Quantized {LLMs}},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2023}
+}
+
+@inproceedings{zheng2024llamafactory,
+  author    = {Zheng, Yaowei and Zhang, Richong and Zhang, Junhao and Ye, Yanhan and Luo, Zheyan and Feng, Zhangchi and Ma, Yongqiang},
+  title     = {{LlamaFactory}: Unified Efficient Fine-Tuning of 100+ Language Models},
+  booktitle = {Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (ACL): System Demonstrations},
+  year      = {2024}
+}
+
+@article{qwen2024qwen25,
+  author    = {{Qwen Team}},
+  title     = {{Qwen2.5} Technical Report},
+  journal   = {arXiv preprint arXiv:2412.15115},
+  year      = {2024}
 }

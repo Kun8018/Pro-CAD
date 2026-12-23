@@ -1,12 +1,15 @@
 \section{Discussion and Conclusion}\label{sec:discussion}
 
-\paragraph{Fidelity as a deployable signal.}
+\paragraph{Fidelity as a deployable risk-stratification signal.}
 The paper's central empirical wager is that specification fidelity---cheap,
-deterministic, and measurable on every run---tracks geometric correctness
-closely enough to drive closed-loop intervention. The results above test the
+deterministic, and measurable on every run---tracks geometric risk
+closely enough to drive selective closed-loop intervention. The results above test the
 wager in both directions: defect-reduction interventions improve
-ground-truth metrics, and verifier verdicts predict geometric failures
-without seeing any reference mesh.
+ground-truth metrics, and verifier verdicts stratify high-risk outputs
+(recalling 64.9\% of failures with 96.3\% good-geometry purity among
+accepted solids) without seeing any reference mesh, even though under a low
+7.6\% failure base rate they serve as a conservative routing trigger rather
+than a calibrated per-sample failure probability.
 
 \paragraph{Complementary interfaces.}
 Treellis demonstrates the value of exposing editable structure to humans;
@@ -26,32 +29,51 @@ prompts with many valid resolutions), dataset-grounded Chamfer penalizes
 valid confirmations; we therefore separate dataset-referenced scores from
 specification-referenced ones rather than average over both.
 
-\paragraph{On the number of agents.}
+\paragraph{Why a neural Coder remains necessary alongside the Spec Manager.}
+A natural question is why the structured JSON specification cannot be
+deterministically transpiled into CadQuery code without a neural Coder.
+The reason is the fundamental gap between \emph{declarative design intent}
+(\emph{what} dimensions and constraints must hold) and \emph{imperative
+topological construction} (\emph{how} a B-rep kernel builds the solid).
+First, executable CadQuery synthesis requires dynamic face and edge
+selection (\texttt{.faces(">Z")}), shifted 3D workplane origins and
+normals, boolean operation ordering, and multi-segment 2D wire assembly
+(\texttt{.segment(...).assemble()}) across non-canonical profiles that
+exceed rule-based transpilers. Second, forcing the Spec Manager to emit a
+1-to-1 compilable CadQuery AST would turn it into a code generator,
+breaking semantic field-level Q\&A merging and making static code-vs.-spec
+verification tautological. Separating intent state (Spec Manager) from
+topological synthesis (ProCAD-coder) keeps user intent auditable and
+enables cross-representation B-rep checking.
+
+\paragraph{On the number of agents and future Coder adaptation.}
 \label{sec:discussion:agents}
-Our system has three agents---Clarifier, Spec Manager, and Coder---plus a
-deterministic verifier that is a \emph{tool}, not an agent: it has no LLM, no
-objectives, and no action choice. We deliberately stop at three. The
-Clarifier and Coder are inherited from ProCAD and carry well-understood,
-separately trained responsibilities; the Spec Manager is the single new
-agent because it is the one component that genuinely needs state and
-user-facing decisions---what to ask, which value to trust, where to route a
-failure. The verifier stays a tool for a principled reason: a
-specification--program checker is a total function, and naming it an agent
-would invite exactly the ``multi-agent as prompt engineering'' criticism
-that undermines the method's claim to verifiability. CADDesigner achieves a
-comparable feature set inside one general-purpose agent \cite{caddesigner};
-our ablation- and unit-test-friendly decomposition is an alternative whose
-trade-off---more components, each with a smaller, mechanically checkable
-contract---we argue is the right one when correctness, not fluency, is the
-requirement. Three agents are also not a floor: a natural collapse is that
-the Clarifier is eventually absorbed into the Spec Manager, whose
-unresolved-field machinery already subsumes question asking, leaving a
-two-agent system with the same guarantees. We leave that consolidation to
-future work and report the three-agent form here because it isolates the
-Spec Manager's contribution against the ProCAD baseline cleanly.
+Our Three-Agent Cascade combines Clarifier, Spec Manager, and Coder---plus
+a deterministic verifier that is a \emph{tool}, not an agent: it has no
+LLM, no objectives, and no action choice. Our full 2,469-sample results
+(\S\ref{sec:evaluation:main}) empirically explain why all three components
+matter when the downstream Coder is frozen: the Spec Manager reduces
+carryover $4.7\times$ and reduces mean CD by 50.0\% and 60.6\% on
+conflicting prompts with one and two issues, respectively, while
+ProCAD supplies the complete narrative prose that frozen
+ProCAD-coder expects on under-specified prompts; combining them yields
+super-additive gains across every stratum ($0.3465 \to 0.2017 \times
+10^{-3}$). At the same time, three agents are not a permanent floor:
+our Stage-2 SpecRepair-Coder (\S\ref{sec:evaluation:coder}) already reaches
+$0.2243 \times 10^{-3}$ on double conflicts and raises execution on
+prose-free specifications from 53.8\% to 98.58\%, but it does not yet beat
+the frozen-Coder cascade overall ($0.3520$ vs.\ $0.2017$) because
+pure-specification examples dilute its accuracy on under-specified prose.
+Removing that dilution and aligning the Coder with on-policy verifier
+feedback should eliminate the prose distribution shift that currently
+motivates the ProCAD rewrite and unlock end-to-end closed-loop repair,
+allowing it to be absorbed into the Spec Manager in a two-agent
+architecture with identical provenance guarantees. We report the
+three-agent form with a frozen Coder as the main result because it isolates
+the Spec Manager's contribution cleanly against the ProCAD baseline.
 
 \paragraph{Conclusion.}
-We replaced the last free-text hand-off in clarify-then-generate text-to-CAD
+We replaced the last free-text handoff in clarify-then-generate text-to-CAD
 pipelines with a provenance-tracked specification governed by a deterministic
 kernel, and grounded verification in what the user actually confirmed rather
 than in ground-truth geometry or unanchored self-inspection. Information
@@ -61,6 +83,7 @@ time, at question budgets matched to baselines, and reproducible on open
 7B models throughout.
 
 \paragraph{Reproducibility.}
-All code (pipeline, deterministic kernel with offline unit tests, verifier,
-distillation, and analysis scripts) and the SFT recipe are released; the
-evaluation reuses the public ProCAD dataset and checkpoints.
+All code (pipeline, deterministic kernel with 84 offline unit tests, dual-channel
+verifier, distillation pipeline, and evaluation suite), the ProCAD-Spec
+dataset, and the merged 7B QLoRA checkpoint and SpecRepair-Coder checkpoint are released; the evaluation
+reuses the public ProCAD benchmark and frozen Coder checkpoint.
