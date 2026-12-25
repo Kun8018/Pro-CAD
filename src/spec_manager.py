@@ -369,6 +369,137 @@ def render_for_coder(spec: Dict[str, Any], with_provenance: bool = True) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Engineering / Physical Sanity Guard (separating provenance authority from
+# physical feasibility — addresses W7 & Q2)
+# ---------------------------------------------------------------------------
+
+_POSITIVE_PARAMS = {
+    "length", "width", "height", "thickness", "radius", "diameter",
+    "depth", "fillet_radius", "chamfer", "wall_thickness",
+}
+_HOST_TYPES = {"box", "plate", "block", "base", "cylinder", "disc"}
+_HOLE_TYPES = {"hole", "cut", "pocket", "slot", "cbore", "csk", "bore"}
+
+
+def check_engineering_sanity(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Check whether a (possibly answer-confirmed) specification violates basic
+    physical/geometric feasibility constraints.
+
+    Distinguishes provenance authority from engineering validity: even an
+    `answer-confirmed` parameter that violates physical feasibility (e.g. a
+    non-positive dimension, a hole larger than its host plate, or a blind-cut
+    depth exceeding host thickness by a large factor) is flagged as
+    `SANITY_VIOLATION` so the pipeline can re-query the user rather than
+    silently committing an impossible design.
+    """
+    spec = normalize_spec(spec)
+    violations: List[Dict[str, Any]] = []
+
+    # Gather host bounding dimensions (if present)
+    host_xy_min: Optional[float] = None
+    host_thickness: Optional[float] = None
+    for f in iter_features(spec):
+        if f["type"] in _HOST_TYPES:
+            params = f.get("parameters", {})
+            xy = [_as_mm(params[k]) for k in ("length", "width") if k in params]
+            xy = [v for v in xy if v is not None and v > 0]
+            if xy:
+                host_xy_min = min(xy) if host_xy_min is None else min(host_xy_min, min(xy))
+            if "diameter" in params:
+                d = _as_mm(params["diameter"])
+                if d is not None and d > 0:
+                    host_xy_min = d if host_xy_min is None else min(host_xy_min, d)
+            elif "radius" in params:
+                r = _as_mm(params["radius"])
+                if r is not None and r > 0:
+                    host_xy_min = 2.0 * r if host_xy_min is None else min(host_xy_min, 2.0 * r)
+            for tk in ("thickness", "height"):
+                if tk in params:
+                    tv = _as_mm(params[tk])
+                    if tv is not None and tv > 0:
+                        host_thickness = tv if host_thickness is None else max(host_thickness, tv)
+
+    for f in iter_features(spec):
+        fid, ftype = f["id"], f["type"]
+        params = f.get("parameters", {})
+
+        # Rule 1: Non-positive physical dimensions
+        for pname, entry in params.items():
+            if pname in _POSITIVE_PARAMS:
+                v = _as_mm(entry)
+                if v is not None and v <= 0.0:
+                    violations.append({
+                        "code": "SANITY_NONPOSITIVE_DIM",
+                        "feature_id": fid,
+                        "param": pname,
+                        "value_mm": v,
+                        "source": entry.get("source") if isinstance(entry, dict) else None,
+                        "detail": f"{fid}.{pname}={v} mm must be strictly positive.",
+                    })
+
+        # Rule 2: Hole/cut diameter >= host plate minimum XY span
+        if ftype in _HOLE_TYPES and host_xy_min is not None:
+            diam = None
+            if "diameter" in params:
+                diam = _as_mm(params["diameter"])
+                p_used = "diameter"
+            elif "radius" in params:
+                r = _as_mm(params["radius"])
+                diam = 2.0 * r if r is not None else None
+                p_used = "radius"
+            if diam is not None and diam >= host_xy_min:
+                violations.append({
+                    "code": "SANITY_HOLE_EXCEEDS_HOST",
+                    "feature_id": fid,
+                    "param": p_used,
+                    "value_mm": diam,
+                    "host_span_mm": host_xy_min,
+                    "source": params[p_used].get("source") if isinstance(params[p_used], dict) else None,
+                    "detail": (f"{fid} diameter ({diam} mm) >= host minimum span "
+                               f"({host_xy_min} mm), which would destroy the host solid."),
+                })
+
+        # Rule 3: Blind-cut/pocket depth absurdly exceeding host thickness (> 3x)
+        if ftype in _HOLE_TYPES and host_thickness is not None and "depth" in params:
+            dep = _as_mm(params["depth"])
+            if dep is not None and dep > 3.0 * host_thickness:
+                violations.append({
+                    "code": "SANITY_DEPTH_EXCEEDS_HOST",
+                    "feature_id": fid,
+                    "param": "depth",
+                    "value_mm": dep,
+                    "host_thickness_mm": host_thickness,
+                    "source": params["depth"].get("source") if isinstance(params["depth"], dict) else None,
+                    "detail": (f"{fid}.depth ({dep} mm) exceeds 3x host thickness "
+                               f"({host_thickness} mm)."),
+                })
+
+        # Rule 4: Fillet/chamfer >= 0.5x host thickness
+        for fk in ("fillet_radius", "chamfer"):
+            if fk in params and host_thickness is not None:
+                fv = _as_mm(params[fk])
+                if fv is not None and fv >= 0.5 * host_thickness:
+                    violations.append({
+                        "code": "SANITY_EDGE_OP_TOO_LARGE",
+                        "feature_id": fid,
+                        "param": fk,
+                        "value_mm": fv,
+                        "host_thickness_mm": host_thickness,
+                        "source": params[fk].get("source") if isinstance(params[fk], dict) else None,
+                        "detail": (f"{fid}.{fk} ({fv} mm) >= half of host thickness "
+                                   f"({host_thickness} mm)."),
+                    })
+
+    return {
+        "sane": len(violations) == 0,
+        "violations": violations,
+        "conflict_flagged_fields": [
+            (v["feature_id"], v["param"]) for v in violations
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
 # LLM-facing agent
 # ---------------------------------------------------------------------------
 

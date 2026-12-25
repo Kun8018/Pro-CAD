@@ -25,17 +25,37 @@ parameter entry is a tuple
 $\langle \text{value},\text{unit},\text{source},\text{evidence}\rangle$,
 where \textit{evidence} quotes the sentence that supports the value.
 
-\paragraph{Provenance levels.}
-The \textit{source} field takes four values, ranked:
-\begin{center}
-\small
-\textsc{answer-confirmed} (4) $\succ$ \textsc{user-stated} (3) $\succ$\\
-\textsc{inferred} (2) $\succ$ \textsc{agent-assumed} (1).
-\end{center}
-The ranking encodes the semantics of the misleading-prompt setting: a value
-confirmed during clarification reflects the user's latest intent and
-overrides an earlier (possibly wrong) statement; a default filled by the
-system is the least trustworthy and must never silently overwrite either.
+\paragraph{Provenance levels and engineering sanity guard.}
+The \textit{source} field takes four ranked levels:
+\emph{answer-confirmed} (4) $\succ$ \emph{user-stated} (3) $\succ$
+\emph{inferred} (2) $\succ$ \emph{agent-assumed} (1).
+The ranking encodes information authority: a value confirmed during
+clarification overrides an earlier (possibly conflicting) statement, while
+an unconfirmed default never overwrites either. Because provenance
+authority is distinct from physical feasibility (\S\ref{sec:formulation}),
+the deterministic kernel additionally runs an \emph{Engineering Sanity
+Guard} after every merge. It checks host-relative physical invariants
+(strictly positive dimensions, hole diameter strictly smaller than host
+minimum span, blind-cut depth bounded relative to host thickness, and
+fillet\slash chamfer radius strictly below half host thickness). Any
+parameter---even one tagged \emph{answer-confirmed}---that violates these
+invariants is downgraded to \emph{conflict-flagged} and routed back for
+explicit user re-confirmation rather than silently committed.
+
+\paragraph{Formal properties.}
+Two deterministic invariants follow directly from the kernel and verifier:
+\emph{Proposition~1 (Monotonic Provenance Dominance)}: for any sequence of
+updates, no lower-ranked source can overwrite a higher-ranked confirmed
+value, and every equal- or higher-ranked override is recorded in the
+append-only change log with chronological ordering and quoted evidence.
+\emph{Proposition~2 (Soundness-with-Abstention)}: whenever all dimensional
+arguments resolve statically without uncertainty and the bipartite B-rep
+correspondence $\phi^*$ is unique outside the ambiguity margin
+$\epsilon_{\mathrm{amb}}$, any confirmed parameter violation in dimension,
+spatial anchor, or Boolean polarity is guaranteed to emit a blocking
+diagnostic; conversely, unresolvable constructs (e.g., loop-indexed
+coordinates) emit an explicit \emph{uncertain} verdict rather than a false
+rejection.
 
 \paragraph{Deterministic kernel.}
 Structured output from small models is itself unreliable: in open
@@ -49,7 +69,7 @@ JSON and implement every operation that must be \emph{correct} as a pure
 function without any LLM call:
 (i)~\texttt{normalize}, which coerces arbitrary model output into the
 canonical schema---invalid provenance tags are demoted to
-\textsc{agent-assumed}, bare values are wrapped into parameter entries, and
+\emph{agent-assumed}, bare values are wrapped into parameter entries, and
 missing identifiers are assigned;
 (ii)~\texttt{merge}, the provenance-ranked update rule below;
 (iii)~\texttt{unresolved}, which lists required-but-missing or
@@ -83,11 +103,11 @@ kernel:
 \begin{enumerate}
   \item \textbf{Extract} ($x \mapsto s$): read a (possibly misleading)
   description and emit the specification, tagging what is literally written as
-  \textsc{user-stated}---without silently correcting it---and preferring to
+  \emph{user-stated}---without silently correcting it---and preferring to
   omit a parameter over inventing one.
   \item \textbf{Incorporate} ($s, \mathrm{Q\&A} \mapsto s'$): apply a
   question--answer round; answers are authoritative and override conflicting
-  user-stated values with \textsc{answer-confirmed} provenance and quoted
+  user-stated values with \emph{answer-confirmed} provenance and quoted
   evidence. The proposal $s'$ is then defensively reconciled by the
   deterministic merge, so a malformed or hallucinated update can only ever
   add \emph{lower}-ranked information.
@@ -121,7 +141,7 @@ therefore study two provenance-preserving handoff modes:
   the narrative fluency of ProCAD with the deterministic
   conflict-resolution fidelity of our Spec Manager without modifying the
   frozen Coder, we append only a compact ($\sim$50--80 token)
-  \textsc{answer-confirmed} override and resolution block extracted from the
+  \emph{answer-confirmed} override and resolution block extracted from the
   merged specification onto ProCAD's rewritten prompt. This
   preserves in-distribution narrative structure for under-specified cases
   while overriding prose carryover on conflicting dimensions.
@@ -135,38 +155,60 @@ specification the user confirmed?} It never sees the original prompt or any
 reference mesh, and runs in two deterministic channels plus an optional
 semantic one.
 
-\paragraph{Static AST alignment.}
-The program is parsed with a Python AST (never executed). Numeric literals
-flowing into dimensional CadQuery calls (\texttt{box}, \texttt{circle},
-\texttt{hole}, \texttt{extrude}, \texttt{chamfer}, \dots) are collected;
-structural constants (0, 1, 90, 180, \dots), angle and count keywords are
-excluded. The check is a code-to-spec field mapping, not mere presence of a
-number: a literal grounds a value only through the call semantics and
-argument position it appears in, and mappings the analysis cannot establish
-reliably---computed expressions, aliased variables---yield an explicit
-\textsc{Uncertain} verdict rather than a silent pass. Three verdicts result:
+\paragraph{Static AST data-flow alignment (L1).}
+The program is parsed into a Python AST (never executed). Beyond raw
+numeric literals, our upgraded L1 analyzer performs lightweight
+intra-procedural data-flow propagation and constant folding: it tracks
+variable bindings, tuple unpacking, augmented assignments, arithmetic
+expressions (e.g., \texttt{hole\_d = plate\_w / 8}), pure math builtins,
+and single-return helper functions flowing into dimensional CadQuery calls
+(\texttt{box}, \texttt{circle}, \texttt{hole}, \texttt{extrude},
+\texttt{fillet}, \texttt{chamfer}, \dots), while excluding structural
+constants (0, 1, 90, 180, \dots) and angle\slash count keywords. Arguments
+that cannot be statically resolved (loop variables, conditional branches,
+dynamic attribute chains) are logged by cause and yield an explicit
+\emph{uncertain} abstention verdict rather than a silent pass or false
+rejection. Three verdicts result:
 \begin{itemize}
-  \item \textsc{ConfirmedValueMissing} (blocking): a user-stated or
-  answer-confirmed value in $s$ has no reliably mapped literal in the
-  program---the coder dropped or altered user intent. Radius\slash diameter
-  duality is resolved in radial call contexts only.
-  \item \textsc{UnsupportedLiteral} (warning): a dimensional literal in the
-  program matches no specification value---the coder invented a dimension.
-  \item \textsc{AssumedUsed}: an agent-assumed value is realized in the
-  program. This is not a failure; it is the set of fields routed back for
-  user confirmation.
+  \item \emph{Confirmed-value missing} (blocking): a user-stated or
+  answer-confirmed value in $S$ has no reliably mapped numeric value in the
+  program. Radius\slash diameter duality is resolved in radial call
+  contexts only.
+  \item \emph{Unsupported literal} (warning): a dimensional value in the
+  program matches no specification parameter.
+  \item \emph{Assumed field used}: an agent-assumed value is realized in
+  the program and routed back for user confirmation.
 \end{itemize}
 
-\paragraph{Dynamic B-rep measurement.}
-Numeric alignment cannot catch \emph{correct values with wrong operations}---
-a hole that became a boss, a cut applied to the wrong face, a reversed
-extrusion. The dynamic channel therefore executes the program and interrogates
-the resulting B-rep through the CAD kernel: measured cylinder radii, extrusion
-extents, feature counts, face and edge topology, volume, and bounding box are
-compared against the specification fields, with per-field tolerances. This
-turns the failure modes that defeat literal matching into measurable
-discrepancies (e.g., subtract vs.\ add changes face count and volume while
-leaving all literals grounded).
+\paragraph{Dynamic B-rep semantic correspondence (L2).}
+Static alignment cannot catch \emph{correct values with wrong spatial
+placement or wrong Boolean operations} (e.g., swapped hole positions or a
+boss cut as a hole with identical bounding box and radius). The dynamic
+channel executes the program in OpenCASCADE (CadQuery~2.8.0) and extracts
+both global solid properties (bounding box, volume, face\slash edge
+counts) and a deduplicated set of cylindrical B-rep feature entities
+$\mathcal{E}(G) = \{e_k\}$, each characterized by its radius $\hat{r}_k$,
+axis-projected 3D centroid and edge offsets $\hat{\mathbf{c}}_k$, and
+Boolean polarity $\hat{\sigma}_k \in \{+1, -1\}$ determined from the dot
+product between the OCCT outward surface normal and the radial vector from
+the cylinder axis ($\hat{\sigma}_k = +1$ for additive bosses\slash
+cylinders; $\hat{\sigma}_k = -1$ for subtractive holes\slash cavities).
+We establish a 1-to-1 feature correspondence $\phi^*: V_S \to \mathcal{E}(G)$
+via minimum-cost bipartite matching (Hungarian assignment):
+\begin{equation*}
+  \phi^* = \arg\min_{\phi \in \mathcal{M}(V_S, \mathcal{E}(G))}
+  \sum_{i} \Bigl(
+    \lambda_d \, \delta_{\mathrm{dim}}(f_i, \phi(f_i))
+    + \lambda_p \, \delta_{\mathrm{pos}}(\mathbf{c}_i^{\mathrm{ref}}, \hat{\mathbf{c}}_{\phi(f_i)})
+    + \lambda_b \, \mathbb{I}[\sigma_i \neq \hat{\sigma}_{\phi(f_i)}]
+  \Bigr),
+\end{equation*}
+where dimensional identity dominates spatial offset so swapped holes pair
+by radius and emit an explicit \emph{position-mismatch} diagnostic, while
+inverted operations emit a \emph{polarity-mismatch} diagnostic and missing
+entities emit a \emph{feature-count mismatch}. Near-tied candidate matches
+within margin $\epsilon_{\mathrm{amb}}$ emit an explicit
+\emph{ambiguous-correspondence} (\emph{uncertain}) flag.
 
 \paragraph{Optional visual semantic channel.}
 A vision--language judge sees the specification and the program's multi-view
@@ -189,10 +231,10 @@ this boundary in \S\ref{sec:evaluation}.
 Verifier verdicts differ in \emph{what kind of failure} they indicate, and
 are routed accordingly:
 \begin{itemize}
-  \item \textsc{AssumedUsed} $\to$ \textbf{reclarify}: the information is
+  \item \emph{assumed field used} $\to$ \textbf{reclarify}: the information is
   genuinely missing from the specification; the Spec Manager asks the user,
   merges the answer, and the coder rerenders.
-  \item \textsc{ConfirmedValueMissing} / \textsc{UnsupportedLiteral} $\to$
+  \item \emph{confirmed-value missing} / \emph{unsupported literal} $\to$
   \textbf{grounded regeneration}: the information exists and is confirmed;
   asking the user again would return the same answer. Instead the coder
   regenerates with a field-level diagnostic (``the specification
@@ -246,9 +288,9 @@ numeric ground truth (eliminating 71.4\% ungrounded pilot E3 labels down to
 \paragraph{Deduplication and zero-leakage audit.}
 Distilling from GPT-6.3 Astra yields \textbf{ProCAD-Spec}: 6,191 validated
 ShareGPT trajectories (4,533 single-turn E1, 1,188 multi-turn E1+E2, and 470
-single-turn E3; containing 108,117 \textsc{user-stated}, 2,391
-\textsc{inferred}, 2,027 \textsc{answer-confirmed}, and 185
-\textsc{agent-assumed} parameter tags). Because multiple prompts or synthesis
+single-turn E3; containing 108,117 \emph{user-stated}, 2,391
+\emph{inferred}, 2,027 \emph{answer-confirmed}, and 185
+\emph{agent-assumed} parameter tags). Because multiple prompts or synthesis
 passes can reference the same underlying 3D CAD solid, we enforce a
 three-level deduplication and split-isolation audit:
 (1)~\emph{Part-UID and 3D-solid split isolation}: ProCAD-Spec draws
@@ -284,7 +326,7 @@ Beyond the Spec Manager, we also test whether the downstream Coder itself can
 be adapted to specification inputs. Starting from the released ProCAD-coder,
 we continue QLoRA training on 7,418 examples with verified zero test-split
 overlap: three-agent prompts (including 640 conflict prose examples with
-injected carryover and an \textsc{answer-confirmed} override block),
+injected carryover and an \emph{answer-confirmed} override block),
 standalone hybrid prompts, 1,318 pure-specification prompts without narrative
 prose, 2,109 real L1/L2 verifier-diagnostic repair prompts, and clean prose
 replay to limit forgetting. Training fits a single 10\,GB GPU, and validation

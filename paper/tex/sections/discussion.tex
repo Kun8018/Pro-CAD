@@ -82,8 +82,17 @@ pipelines---become measurable, preventable, and repairable at deployment
 time, at question budgets matched to baselines, and reproducible on open
 7B models throughout.
 
-\paragraph{Reproducibility.}
-All code (pipeline, deterministic kernel with 84 offline unit tests, dual-channel
-verifier, distillation pipeline, and evaluation suite), the ProCAD-Spec
-dataset, and the merged 7B QLoRA checkpoint and SpecRepair-Coder checkpoint are released; the evaluation
-reuses the public ProCAD benchmark and frozen Coder checkpoint.
+\paragraph{Reproducibility and runtime environment.}
+All code (pipeline, deterministic kernel with 87 offline unit tests,
+dual-channel verifier with L1 data-flow and L2 bipartite B-rep
+correspondence, engineering sanity guard, distillation pipeline, and
+evaluation suite), the ProCAD-Spec dataset, and the merged 7B QLoRA
+checkpoints (\texttt{ProCAD-spec-manager} and
+\texttt{ProCAD-spec-repair-coder}) are released; the evaluation reuses the
+public ProCAD benchmark and frozen Coder checkpoint. All CAD execution and
+verification benchmarks run on Python~3.11.18 with CadQuery~2.8.0
+(OpenCASCADE) on CPU and 4-bit local 7B inference on a single NVIDIA
+RTX~3080 (10\,GB VRAM). At deployment time, L1 AST verification adds only
+0.23\,ms mean latency (P50 0.11\,ms, P95 0.38\,ms) and L2 OCCT B-rep
+execution plus bipartite correspondence matching adds 26.2\,ms mean
+latency (P50 20.3\,ms, P95 37.4\,ms) with zero API calls.

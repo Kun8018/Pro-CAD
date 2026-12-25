@@ -33,10 +33,10 @@ stated in the user's prompt or confirmed in clarification answers---the
 \emph{grounded information set}. Let $h$ be the handoff object the coder
 receives. We distinguish three defect classes:
 \begin{itemize}
-  \item \textsc{Dropped}: a fact in $\mathcal{F}$ absent from $h$;
-  \item \textsc{Unsupported}: a dimensional value in $h$ with no support in
+  \item \emph{dropped}: a fact in $\mathcal{F}$ absent from $h$;
+  \item \emph{unsupported}: a dimensional value in $h$ with no support in
   $\mathcal{F}$ (invented);
-  \item \textsc{Carryover}: a wrong value introduced by the misleading
+  \item \emph{carryover}: a wrong value introduced by the misleading
   prompt that survives into $h$ even though the correct value is in
   $\mathcal{F}$.
 \end{itemize}
@@ -45,13 +45,36 @@ fact-level audit; for our specification, both $\mathcal{F}$ and $h$ are
 structured and the comparison is deterministic. \S\ref{sec:evaluation:defect}
 reports defect rates per class and per severity.
 
-\paragraph{Fidelity vs.\ similarity (Q2).}
-We separate \emph{specification fidelity}---does program $c$ realize the
-specification $s$ the user confirmed?---from \emph{geometric similarity}---
-does the rendered geometry resemble a reference mesh? Similarity requires
-ground truth and is measurable only offline; fidelity is decidable from
-$(s,c)$ alone, hence at every run. The empirical claim this paper must defend
-is that fidelity is a \emph{useful proxy}: interventions that raise fidelity
-should raise similarity on the benchmark, and fidelity failures should
-predict similarity failures. The evaluation
-(\S\ref{sec:evaluation}) tests both directions.
+\paragraph{Four-level correctness hierarchy (Q2).}
+To avoid conflating authority with physical or geometric correctness, we
+explicitly separate four distinct notions:
+\begin{enumerate}\setlength\itemsep{0.1em}
+  \item \emph{Specification fidelity}: does program $c$ (and its executed
+  B-rep $G$) realize the confirmed parameters and constraints in $S$?
+  \item \emph{User-intent fidelity}: does $S$ faithfully reflect the user's
+  true design intent (which can diverge when an imperfect user confirms an
+  erroneous value)?
+  \item \emph{Engineering (physical) validity}: does $S$ satisfy basic
+  geometric feasibility (e.g., positive dimensions, hole diameter smaller
+  than host span, non-degenerate edge operations)?
+  \item \emph{Geometric similarity}: does the rendered mesh resemble a
+  ground-truth reference mesh under Chamfer distance (measurable only
+  offline)?
+\end{enumerate}
+Specification fidelity and engineering validity are decidable at deployment
+time from $(S, c, G)$ alone. Formally, we represent the confirmed
+specification as a directed feature--constraint graph
+$S = (V_S, E_S)$, where each feature node
+$f_i = (\tau_i, \{(p_{ij}, v_{ij}, \pi_{ij})\}, \mathbf{c}_i^{\mathrm{ref}}, \sigma_i)$
+encodes its type $\tau_i$, provenance-tagged parameters, optional spatial
+anchor $\mathbf{c}_i^{\mathrm{ref}}$, and expected Boolean polarity
+$\sigma_i \in \{+1\text{ (additive)},\, -1\text{ (subtractive)}\}$, while
+edges $E_S$ encode host-attachment and relative-offset dependencies.
+Ground-truth-free geometric verification is then the problem of establishing
+a feature-level semantic correspondence $\phi: V_S \to \mathcal{E}(G)$ to
+extracted B-rep entities $\mathcal{E}(G)$ and checking dimensional,
+positional, and Boolean-polarity compliance under $\phi$. The empirical
+claim this paper defends is that specification fidelity is a \emph{useful
+deployment-time proxy}: interventions that raise fidelity raise offline
+geometric similarity across both oracle and imperfect-user regimes, and
+fidelity violations stratify geometric failures (\S\ref{sec:evaluation}).

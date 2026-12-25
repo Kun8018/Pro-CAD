@@ -39,7 +39,7 @@ pre-code specification and verification stages differ:
   with deterministic kernel merging, rendered as a hybrid IR (original
   prompt + provenance-tagged specification footer).
   \item \textbf{Three-Agent Cascade:} ProCAD's fluent rewrite
-  appended with a compact ($\sim$50--80 token) \textsc{answer-confirmed}
+  appended with a compact ($\sim$50--80 token) \emph{answer-confirmed}
   override block from our Spec Manager (\S\ref{sec:handoff}).
   \item \textbf{No-provenance ablation:} Standalone Spec Manager with
   provenance tags stripped from the rendered IR.
@@ -55,7 +55,7 @@ Table~\ref{tab:intrinsic} summarizes the intrinsic field-level audit of our
 the student emits zero illegal provenance tags. E1 provenance exact-match
 on aligned fields reaches 97.75\% (998/1,021), E2 post-merge canonical
 parameter agreement reaches 99.34\% (300/302), clarified
-\textsc{answer-confirmed} overrides reach 94.00\% (47/50), E3 achieves
+\emph{answer-confirmed} overrides reach 94.00\% (47/50), E3 achieves
 100.00\% exact question-count matching (12/12), and E2 JSON parseability on
 test80 at 2,560 max new tokens is 100.00\% (80/80).
 
@@ -82,7 +82,7 @@ E2 test JSON parseability (max new tokens $= 2560$) & 80 / 80 & \textbf{100.00\%
 Val strict JSON syntax (all / unclipped at 1536) & 216 / 247 & 87.5\% (96.8\%) \\
 E1 provenance exact-match (on aligned fields) & 998 / 1,021 & 97.75\% \\
 \textbf{E2 post-merge canonical parameter match} & \textbf{300 / 302} & \textbf{99.34\%} \\
-\textbf{E2 clarified \textsc{answer-confirmed} override} & \textbf{47 / 50} & \textbf{94.00\%} \\
+\textbf{E2 clarified \emph{answer-confirmed} override} & \textbf{47 / 50} & \textbf{94.00\%} \\
 E3 misleading exact question-count match & 12 / 12 & \textbf{100.00\%} \\
 \bottomrule
 \end{tabular}%
@@ -94,8 +94,8 @@ E3 misleading exact question-count match & 12 / 12 & \textbf{100.00\%} \\
 Auditing all 1,469 ambiguous test cases (2,463 grounded source facts)
 confirms that free-text handoffs suffer substantial information loss even
 under gold clarification answers. ProCAD exhibits 14.16\%
-\textsc{Dropped} samples (9.87\% facts), 13.27\% \textsc{Unsupported}
-samples (11.53\% facts), and \textbf{14.36\%} \textsc{Carryover} samples
+\emph{dropped} samples (9.87\% facts), 13.27\% \emph{unsupported}
+samples (11.53\% facts), and \textbf{14.36\%} \emph{carryover} samples
 (211/1,469; 11.90\% facts). As shown in Table~\ref{tab:carryover} and
 Figure~\ref{fig:eval}(b), our provenance-tracked Spec Manager reduces
 sample-level carryover by \textbf{4.7$\times$} to \textbf{3.06\%}
@@ -141,13 +141,15 @@ matched 2,469-sample geometric comparison. Three findings emerge:
   the frozen ProCAD-coder expects complete, in-distribution narrative prose
   when omitted dimensions are filled.
   \item \textbf{Super-additive Three-Agent Cascade:} Appending our Spec
-  Manager's compact \textsc{answer-confirmed} override block onto
+  Manager's compact \emph{answer-confirmed} override block onto
   ProCAD's fluent rewrite outperforms both standalone agents
   across \emph{all four} ambiguity strata without modifying the frozen
   Coder---reducing overall 2,469-sample mean CD by \textbf{41.8\%}
   ($0.3465 \times 10^{-3} \to 0.2017 \times 10^{-3}$, Good rate 98.5\%)
   and ambiguous-all mean CD by \textbf{45.8\%} ($0.5319 \times 10^{-3} \to
-  0.2883 \times 10^{-3}$).
+  0.2883 \times 10^{-3}$; paired bootstrap over $n=1,461$ common valid
+  solids: $\Delta = -0.2189 \times 10^{-3}$, 95\% CI $[-0.4671, -0.0244]$,
+  statistically significant at $p < 0.05$).
 \end{enumerate}
 
 \begin{table}[t]
@@ -203,9 +205,9 @@ findings:
   $0.5089 \times 10^{-3}$ versus $1.9376 \times 10^{-3}$ for flagged solids
   ($n=491$, \textbf{3.81$\times$} separation; adding the 15 execution
   failures yields 506 flagged prompts overall). Per-code stratification shows
-  \textsc{BRepDimMismatch} ($n=149$) averages $3.9313$ (\textbf{7.7$\times$})
-  and \textsc{ConfirmedValueMissing} ($n=306$) averages $2.0788$
-  (\textbf{4.1$\times$}), whereas \textsc{BRepRadiusMissing} ($n=241$, mean
+  \emph{B-rep dimension mismatch} ($n=149$) averages $3.9313$ (\textbf{7.7$\times$})
+  and \emph{confirmed-value missing} ($n=306$) averages $2.0788$
+  (\textbf{4.1$\times$}), whereas \emph{B-rep radius missing} ($n=241$, mean
   CD $0.6180$) triggers false positives on non-cylindrical profiles;
   downgrading it to a non-blocking warning (\emph{calibrated} L1+L2) flags
   422 prompts (28.7\%) and raises group separation to \textbf{4.14$\times$}
@@ -284,7 +286,7 @@ L1 + L2 (raw) & 506 (34.4\%) & $3.81\times$ & \textbf{67.6} [58.4, 75.6] & 14.8 
 \midrule
 Pass-1 Accepted (0 blocking, valid solids) & 963 & -- & \textbf{0.5089} & -- \\
 Pass-1 Flagged ($\ge 1$ blocking, valid solids) & 491 & -- & 1.9376 & ($3.81\times$) \\
-\quad \textsc{BRepDimMismatch} / \textsc{ConfirmedMissing} & 149 / 306 & -- & 3.93 / 2.08 & ($7.7\times / 4.1\times$) \\
+\quad \emph{B-rep dimension mismatch} / \emph{confirmed missing} & 149 / 306 & -- & 3.93 / 2.08 & ($7.7\times / 4.1\times$) \\
 Pass-1 Open-Loop Full Split ($n=1454$ / $2454$) & 1,454 & -- & 0.9914 & 0.6179 \\
 \midrule
 Pass-2 Default tie-replace ($k_2 \ge k_1$) & 636 & 319 / 13+1 / 303 & 1.4155 & 0.8694 \\
@@ -302,7 +304,7 @@ stages of the pipeline, Table~\ref{tab:coder} crosses four front-end
 representations---prose-free \emph{Pure Spec}, \emph{SpecMgr Hybrid}
 (misleading prose + full specification), \emph{ProCAD} (rewritten prose), and
 \emph{Three-Agent} (ProCAD prose + compact 50--80 token
-\textsc{answer-confirmed} overrides)---with both the frozen ProCAD-coder and
+\emph{answer-confirmed} overrides)---with both the frozen ProCAD-coder and
 SpecRepair-Coder across all 2,469 samples, isolating five causal factors:
 \begin{enumerate}
   \item \textbf{Provenance tags vs.\ structure alone (fixed Coder, fixed
@@ -315,7 +317,7 @@ SpecRepair-Coder across all 2,469 samples, isolating five causal factors:
   Coder, whereas prepending narrative prose in SpecMgr Hybrid lifts full-split
   execution to 99.39\% ($0.618 \times 10^{-3}$ overall CD).
   \item \textbf{Compact confirmed overrides vs.\ full-spec footer (fixed
-  frozen Coder):} Appending only the 50--80 token \textsc{answer-confirmed}
+  frozen Coder):} Appending only the 50--80 token \emph{answer-confirmed}
   override block onto ProCAD's fluent prose (\emph{Three-Agent}, $0.202$)
   outperforms both ProCAD prose alone ($0.347$, $-41.8\%$) and SpecMgr
   Hybrid's full-spec footer ($0.618$, $-67.3\%$), confirming that gains come
@@ -366,16 +368,144 @@ ProCAD (prose) & SpecRepair & \textbf{0.216} / 0.475 & 0.369 / 0.685 & 0.479 & 0
 }
 \end{table}
 
+\subsection{Imperfect and Adversarial Online User Evaluation}\label{sec:evaluation:imperfect}
+
+To move beyond the oracle Gold-Answer protocol, we evaluate five systems on
+a 400-sample stratified ambiguous subset (\emph{stratified400}, 100 per
+ambiguity stratum) against an online GPT-6.3~Astra user simulator across
+four realistic personas ($400 \times 4 = 1,600$ dialogues, 100.0\% persona
+compliance): \emph{cooperative} (accurate online answers), \emph{vague}
+(unit shifts in cm\slash inch, diameter\slash radius swaps, hedges),
+\emph{missing} (omitted\slash deferred answers), and \emph{erroneous}
+(confused wrong dimension). Table~\ref{tab:w1_imperfect} summarizes mean CD
+($\times 10^{-3}$), invalid-execution rate (InvR\%), and error-propagation
+rate (Corr\%, fraction of confirmed\slash corrected parameters corrupted
+downstream). Under \emph{cooperative} online users, Three-Agent +
+Closed-Loop reduces mean CD by 47.2\% ($0.428 \to 0.226$, 95\% CI
+$[0.139, 0.346]$, 0.00\% InvR). Under \emph{vague} answers, closed-loop
+verification cuts mean CD by 64.3\% relative to 1-round ProCAD
+($10.267 \to 3.667$, 95\% CI $[2.473, 5.087]$) and outperforms 2-round
+ProCAD ($9.765$) with fewer interaction rounds (1.02 vs.\ 1.07). Under
+\emph{missing} answers, free-text ProCAD collapses (mean CD $51.014$,
+49.0\% InvR, 81.4\% Corr), whereas standalone Spec Manager bypasses the
+garbled prose rewrite to achieve $6.469$ ($7.89\times$ lower CD, 4.0\%
+InvR, 3.0\% Corr). Across all 1,600 dialogues, Three-Agent + Closed-Loop
+reduces downstream parameter corruption by $16.6\times$ ($26.6\% \to
+1.6\%$).
+
+Finally, on a 100-sample \emph{adversarial} stress test where users confirm
+physically impossible dimensions (25 each: hole diameter $\ge$ host span,
+non-positive dimension, cut depth $> 3\times$ thickness, fillet\slash
+chamfer $\ge 0.5\times$ thickness), provenance-only merging blindly commits
+100\% corrupted specifications, whereas our Engineering Sanity Guard
+(\S\ref{sec:spec}) intercepts \textbf{100.0\%} (100/100) as
+\emph{conflict-flagged} and achieves \textbf{100.0\%} (100/100) live
+recovery upon re-querying the online user simulator.
+
+\begin{table}[t]
+\centering
+\caption{Online imperfect-user evaluation with GPT-6.3~Astra
+  (\emph{stratified400} $\times 4$ personas $= 1,600$ dialogues, mean CD
+  $\times 10^{-3}$). SpecMgr bypasses prose collapse under \emph{missing}
+  answers; Three-Agent + Closed-Loop dominates \emph{cooperative} and
+  \emph{vague} users and cuts parameter corruption $16.6\times$ overall.}
+\label{tab:w1_imperfect}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Persona ($N=400$)} & \textbf{ProCAD 1r} & \textbf{ProCAD 2r} & \textbf{3-Ag.\ P1} & \textbf{3-Ag.+CL} & \textbf{SpecMgr} \\
+\midrule
+Cooperative & 0.428 & 0.436 & 0.234 & \textbf{0.226} & 0.728 \\
+Vague (unit/hedge) & 10.267 & 9.765 & 6.504 & \textbf{3.667} & 6.952 \\
+Missing (omitted) & 51.014 & 38.710 & 33.432 & 32.962 & \textbf{6.469} \\
+Erroneous (wrong) & 1.663 & 1.787 & \textbf{1.186} & 1.483 & 1.693 \\
+\midrule
+\textbf{All Personas (1,600)} & 10.849 & 11.386 & 8.210 & 7.598 & \textbf{3.961} \\
+\quad InvR\% / Corr\% & 13.2 / 26.6 & 4.9 / -- & 4.7 / 1.9 & 4.7 / \textbf{1.6} & \textbf{2.8} / 2.2 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Feature Correspondence, AST Coverage, and Qualitative Failure Taxonomy}\label{sec:evaluation:correspondence}
+
+\paragraph{Feature-level semantic correspondence.}
+To validate our upgraded L2 bipartite correspondence verifier
+$\phi^*: V_S \to \mathcal{E}(G)$ (\S\ref{sec:verifier}) independently of
+global bounding-box checks, we construct a 200-sample controlled
+perturbation benchmark (40 per category): valid alternative parametric
+constructions (testing false-positive rate), feature-position swaps (exact
+radii with exchanged hole locations), Boolean polarity inversions (boss
+cut as hole with identical bounding box and radius, or hole extruded as
+boss), single-feature dimensional errors, and feature-count mismatches.
+Legacy global dimension-only L2 achieves 1.000 precision but only 0.375
+recall (F1 $= 0.5455$), missing 40/40 position swaps, 20/40 polarity
+inversions, and 40/40 count mismatches. Our bipartite correspondence
+$\phi^*$ achieves \textbf{1.000 precision, 1.000 recall, 1.000 F1, and
+0.000 FPR} across all five categories at 26.2\,ms mean latency (P50
+20.3\,ms, P95 37.4\,ms). Figure~\ref{fig:failure_taxonomy} illustrates these
+distinctions visually on rendered 3D B-rep geometry.
+
+\paragraph{AST data-flow coverage and complex CAD generalization.}
+Across all 1,469 ambiguous ProCAD-coder outputs (1,467 syntactically valid,
+43,642 dimensional arguments), L1 AST analysis resolves 100.0\% of
+arguments in 0.23\,ms mean latency (P50 0.11\,ms). To test realistic
+parametric idioms beyond ProCAD's flat literals, we further evaluate a
+40-part complex CadQuery probe spanning parametric expressions
+(\texttt{hole\_d = W / 8}), pure helper functions, \texttt{for}-loop
+bolt-hole arrays, fillets\slash chamfers, and loft\slash revolve solids.
+Upgrading from literal-only matching to intra-procedural data-flow lifts
+argument resolution coverage from 78.6\% to \textbf{96.4\%} (lifting
+parametric expressions from 0.0\% to 100.0\% and helper functions from
+75.0\% to 100.0\%), while the remaining 3.6\% (all loop-indexed coordinates)
+explicitly emit \emph{uncertain} abstentions with \textbf{0.0\% false
+rejections} and 100.0\% L2 execution\slash pass rate.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_verifier_failure_taxonomy.pdf}
+  \caption{Qualitative 3D B-rep verifier capability and failure taxonomy
+  computed live from our L1 AST and L2 bipartite correspondence ($\phi$)
+  channels. (a)~Valid parametric construction passes all checks.
+  (b)~Swapped hole positions and (c)~Boolean polarity inversion (boss spec
+  cut as hole with identical bounding box and radius) evade both L1 AST and
+  legacy dimension-only L2, but are caught cleanly by our bipartite
+  correspondence $\phi$. (d)~Confirmed parameter carryover is caught by
+  both channels. (e)~Loop-indexed bolt-hole arrays trigger explicit L1
+  \emph{uncertain} abstention without false rejection.}
+  \label{fig:failure_taxonomy}
+\end{figure*}
+
+\paragraph{Verification and frontier-coder baselines (W4).}
+On the same \emph{stratified400} split ($N=400$, 24 geometric failures at
+$\text{CD} \ge 0.5 \times 10^{-3}$ or execution crash), an
+execution-feedback-only baseline detects only \textbf{4.2\%} of failures
+($1/24$, NPV 94.2\%), missing 95.8\% of silent geometric errors. Our
+deterministic calibrated L1+L2 verifier recalls \textbf{62.5\%} ($15/24$,
+$15\times$ over execution-only) at 73.9\% specificity and \textbf{96.9\%}
+NPV with \textbf{zero API calls} and 26.6\,ms total latency (0.38\,ms L1 +
+26.2\,ms L2). By comparison, a frontier JSON-Spec + LLM-as-Reviewer
+baseline (GPT-6.3~Astra) achieves 83.3\% recall (72.9\% specificity,
+98.6\% NPV) at \textbf{7,327\,ms} mean latency ($275\times$ slower) and
+1,165.5 tokens per sample (400 API calls), confirming that our
+deterministic verifier captures 75\% of a frontier LLM reviewer's recall at
+higher specificity and zero marginal API cost. Finally, transferring our
+front end to a frontier closed-source Coder (GPT-6.3~Astra, $N=120$
+balanced across all four strata; 100.0\% execution rate, 6.22\,s mean
+latency) lifts L1 confirmed-parameter grounding from 35.8\%
+(ProCAD-clarifier) to \textbf{40.0\%} (Three-Agent, $+4.2$\,pp at
+83.3\%--84.2\% L2 B-rep compliance and identical latency), showing that
+provenance-ranked overrides transfer beyond the frozen 7B Coder.
+
 \subsection{Limitations}\label{sec:evaluation:limits}
 
-The specification covers stated intent only; errors outside it (wrong
-global topology the user never described) are invisible to the verifier and
-must still be caught by similarity metrics offline. The feature-type
-vocabulary bounds what the schema can express, and the current B-rep
-auditor focuses primarily on sketch--extrude solids. Finally, our full
-2,469-sample benchmark evaluates under the Gold-Answer protocol; our
-Stage-2 Coder adaptation only partly helps and is not yet better than the
-frozen-Coder cascade overall. Evaluating imperfect (novice/confused) user
-simulators, activating the visual semantic channel, and aligning the Coder
-with on-policy verifier feedback (for example preference learning) without
-pure-specification dilution remain important directions for future work.
+The specification covers stated intent only; unstated topological errors
+outside the feature vocabulary remain the province of offline similarity
+metrics and human review. While our upgraded L2 bipartite correspondence
+and complex CAD probe cover multi-hole spatial placement, Boolean polarity,
+fillets\slash chamfers, and loft\slash revolve solids, complex multi-body
+assemblies and freeform NURBS surfaces remain outside the current
+verifier scope. Finally, while our Stage-2 SpecRepair-Coder improves
+prose-free execution to 98.58\% and double-conflict CD to $0.2243 \times
+10^{-3}$, aligning the Coder with on-policy verifier feedback without
+pure-specification dilution remains future work.

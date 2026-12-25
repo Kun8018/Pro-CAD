@@ -30,6 +30,7 @@ through verify_with_llm().
 """
 
 import ast
+import math
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -71,29 +72,285 @@ _RADIAL_CALLS = {"circle", "hole", "cboreHole", "cskHole", "cylinder",
                  "sagittaArc", "tangentArc"}
 
 
+_SAFE_MATH_FUNCS = {
+    "abs": abs,
+    "min": min,
+    "max": max,
+    "round": round,
+    "float": float,
+    "int": int,
+    "sqrt": math.sqrt,
+    "sin": math.sin,
+    "cos": math.cos,
+    "tan": math.tan,
+    "radians": math.radians,
+    "degrees": math.degrees,
+    "ceil": math.ceil,
+    "floor": math.floor,
+}
+
+_SAFE_MATH_CONSTS = {
+    "pi": math.pi,
+    "tau": math.tau,
+    "e": math.e,
+}
+
+
 class _LiteralCollector(ast.NodeVisitor):
-    """Collects numeric literals that flow into dimensional CadQuery calls."""
+    """Collects numeric values that flow into dimensional CadQuery calls.
+
+    Upgraded with lightweight intra-procedural data-flow & constant folding:
+    - Direct numeric literals & unary +/-
+    - Variable bindings (`r = 5; circle(r)`), tuple unpacking (`w, h = 10, 20`),
+      augmented assignment (`x += 2`)
+    - Arithmetic expressions (`hole_d = plate_w / 8`, `r = d / 2.0`)
+    - Pure math builtins (`math.sqrt`, `abs`, `min`, `max`, `round`, `math.pi`)
+    - Simple pure helper functions (`def hole_r(w): return w / 16`)
+    - Explicit telemetry of unresolved expressions (loops, conditionals,
+      dynamic calls, attribute chains) for coverage & Uncertain-verdict reporting.
+    """
 
     def __init__(self):
         # (value, call_name, positional_index_or_keyword)
         self.literals: List[Tuple[float, str, str]] = []
-        # every numeric literal anywhere (used as a weaker fallback check)
+        # every resolved numeric value anywhere (used as a weaker fallback check)
         self.all_literals: Set[float] = set()
-        self._call_stack: List[str] = []
-        # name -> literal value for `x = 10; box(x, ...)` resolution
+        self._call_stack: List[Tuple[str, str]] = []
+        # name -> resolved float value
         self._bindings: Dict[str, float] = {}
+        # simple pure helper functions: name -> (arg_names, default_map, return_expr)
+        self._helpers: Dict[str, Tuple[List[str], Dict[str, float], ast.AST]] = {}
+        # control-flow context flags for uncertainty classification
+        self._in_loop: int = 0
+        self._in_branch: int = 0
+        self._loop_vars: Set[str] = set()
+        # AST coverage & uncertainty telemetry
+        self.telemetry: Dict[str, Any] = {
+            "total_dim_args": 0,
+            "resolved_literal": 0,
+            "resolved_dataflow": 0,
+            "unresolved_uncertain": 0,
+            "unresolved_by_cause": {
+                "loop_var": 0,
+                "conditional_branch": 0,
+                "dynamic_call": 0,
+                "attribute_expr": 0,
+                "unknown_var": 0,
+                "other_expr": 0,
+            },
+            "has_loops": False,
+            "has_conditionals": False,
+            "has_helpers": False,
+        }
 
-    def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
-        if isinstance(node.op, (ast.USub, ast.UAdd)) and isinstance(node.operand, ast.Constant) \
-                and not isinstance(node.operand.value, bool) \
-                and isinstance(node.operand.value, (int, float)):
-            val = -float(node.operand.value) if isinstance(node.op, ast.USub) else float(node.operand.value)
+    # --- Symbolic constant-folding & intra-procedural expression evaluator ---
+
+    def _eval_expr(self, node: Optional[ast.AST],
+                   local_env: Optional[Dict[str, float]] = None,
+                   depth: int = 0) -> Tuple[Optional[float], Optional[str]]:
+        """Evaluate an AST expression statically.
+
+        Returns (value, kind) where kind is 'literal' or 'dataflow', or
+        (None, unresolved_cause) if the expression cannot be resolved statically.
+        """
+        if node is None or depth > 12:
+            return None, "other_expr"
+
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                return None, None  # non-numeric literal (string selector, bool, None)
+            return float(node.value), "literal"
+
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            val, kind = self._eval_expr(node.operand, local_env, depth + 1)
+            if val is None:
+                return None, kind
+            out = -val if isinstance(node.op, ast.USub) else val
+            return out, kind
+
+        if isinstance(node, ast.Name):
+            if local_env and node.id in local_env:
+                return local_env[node.id], "dataflow"
+            if node.id in self._bindings:
+                return self._bindings[node.id], "dataflow"
+            if node.id in self._loop_vars:
+                return None, "loop_var"
+            return None, "unknown_var"
+
+        if isinstance(node, ast.Attribute):
+            if node.attr in _SAFE_MATH_CONSTS:
+                return _SAFE_MATH_CONSTS[node.attr], "dataflow"
+            return None, "attribute_expr"
+
+        if isinstance(node, ast.BinOp):
+            lval, lcause = self._eval_expr(node.left, local_env, depth + 1)
+            rval, rcause = self._eval_expr(node.right, local_env, depth + 1)
+            if lval is None:
+                return None, lcause or "other_expr"
+            if rval is None:
+                return None, rcause or "other_expr"
+            try:
+                if isinstance(node.op, ast.Add):
+                    return lval + rval, "dataflow"
+                if isinstance(node.op, ast.Sub):
+                    return lval - rval, "dataflow"
+                if isinstance(node.op, ast.Mult):
+                    return lval * rval, "dataflow"
+                if isinstance(node.op, ast.Div):
+                    return (lval / rval, "dataflow") if abs(rval) > 1e-12 else (None, "other_expr")
+                if isinstance(node.op, ast.FloorDiv):
+                    return (float(lval // rval), "dataflow") if abs(rval) > 1e-12 else (None, "other_expr")
+                if isinstance(node.op, ast.Mod):
+                    return (lval % rval, "dataflow") if abs(rval) > 1e-12 else (None, "other_expr")
+                if isinstance(node.op, ast.Pow) and abs(rval) <= 10:
+                    return float(lval ** rval), "dataflow"
+            except Exception:
+                return None, "other_expr"
+            return None, "other_expr"
+
+        if isinstance(node, ast.Call):
+            fname = self._call_name(node.func)
+            if fname in _SAFE_MATH_FUNCS:
+                arg_vals = []
+                for a in node.args:
+                    av, ac = self._eval_expr(a, local_env, depth + 1)
+                    if av is None:
+                        return None, ac or "dynamic_call"
+                    arg_vals.append(av)
+                try:
+                    return float(_SAFE_MATH_FUNCS[fname](*arg_vals)), "dataflow"
+                except Exception:
+                    return None, "dynamic_call"
+            if fname in self._helpers:
+                arg_names, defaults, ret_expr = self._helpers[fname]
+                call_env = dict(defaults)
+                for aname, anode in zip(arg_names, node.args):
+                    av, ac = self._eval_expr(anode, local_env, depth + 1)
+                    if av is None:
+                        return None, ac or "dynamic_call"
+                    call_env[aname] = av
+                for kw in node.keywords:
+                    if kw.arg:
+                        av, ac = self._eval_expr(kw.value, local_env, depth + 1)
+                        if av is None:
+                            return None, ac or "dynamic_call"
+                        call_env[kw.arg] = av
+                val, kind = self._eval_expr(ret_expr, call_env, depth + 1)
+                return (val, "dataflow") if val is not None else (None, kind or "dynamic_call")
+            return None, "dynamic_call"
+
+        if isinstance(node, ast.IfExp):
+            return None, "conditional_branch"
+
+        return None, "other_expr"
+
+    def _record_dim_arg(self, node: ast.AST, call_name: str, kw: str) -> None:
+        """Analyze a single argument passed to a dimensional CadQuery call."""
+        # Handle tuple/list of points e.g. pushPoints([(10, 5), (-10, 5)])
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for elt in node.elts:
+                self._record_dim_arg(elt, call_name, kw)
+            return
+
+        # Non-numeric constants (selectors like ">Z", booleans, None) are skipped
+        if isinstance(node, ast.Constant) and (
+            isinstance(node.value, bool) or not isinstance(node.value, (int, float))
+        ):
+            return
+
+        self.telemetry["total_dim_args"] += 1
+        val, kind = self._eval_expr(node)
+        if val is not None:
+            if kind == "literal":
+                self.telemetry["resolved_literal"] += 1
+            else:
+                self.telemetry["resolved_dataflow"] += 1
             self.all_literals.add(val)
             self.all_literals.add(abs(val))
-            if self._call_stack:
-                call_name, kw = self._call_stack[-1]
-                if call_name in _DIMENSIONAL_CALLS and kw not in _NONDIM_KW:
-                    self.literals.append((val, call_name, kw))
+            self.literals.append((val, call_name, kw))
+        else:
+            cause = kind or "other_expr"
+            if self._in_branch > 0 and cause == "unknown_var":
+                cause = "conditional_branch"
+            if self._in_loop > 0 and cause == "unknown_var":
+                cause = "loop_var"
+            self.telemetry["unresolved_uncertain"] += 1
+            causes = self.telemetry["unresolved_by_cause"]
+            causes[cause] = causes.get(cause, 0) + 1
+            # Still walk sub-expressions to collect any raw numeric constants
+            # as weaker fallback evidence in all_literals.
+            self.visit(node)
+
+    # --- Statement visitors ---
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.telemetry["has_helpers"] = True
+        # Register pure single-return helper functions for symbolic inlining
+        arg_names = [a.arg for a in node.args.args]
+        defaults: Dict[str, float] = {}
+        if node.args.defaults:
+            offset = len(arg_names) - len(node.args.defaults)
+            for aname, dnode in zip(arg_names[offset:], node.args.defaults):
+                dval, _ = self._eval_expr(dnode)
+                if dval is not None:
+                    defaults[aname] = dval
+        # Check if function body has a simple return expression (optionally after simple assignments)
+        local_env = dict(defaults)
+        ret_expr = None
+        for stmt in node.body:
+            if isinstance(stmt, ast.Return) and stmt.value is not None:
+                ret_expr = stmt.value
+                break
+        if ret_expr is not None and len(node.body) <= 3:
+            self._helpers[node.name] = (arg_names, local_env, ret_expr)
+        # Also visit body so literals inside helper functions are still captured
+        saved_bindings = dict(self._bindings)
+        self._bindings.update(defaults)
+        for stmt in node.body:
+            self.visit(stmt)
+        self._bindings = saved_bindings
+
+    def visit_For(self, node: ast.For) -> None:
+        self.telemetry["has_loops"] = True
+        self._in_loop += 1
+        added_vars: List[str] = []
+        if isinstance(node.target, ast.Name):
+            self._loop_vars.add(node.target.id)
+            self._bindings.pop(node.target.id, None)
+            added_vars.append(node.target.id)
+        self.generic_visit(node)
+        for v in added_vars:
+            self._loop_vars.discard(v)
+        self._in_loop -= 1
+
+    def visit_If(self, node: ast.If) -> None:
+        self.telemetry["has_conditionals"] = True
+        self._in_branch += 1
+        saved = dict(self._bindings)
+        self.visit(node.test)
+        for stmt in node.body:
+            self.visit(stmt)
+        body_bindings = dict(self._bindings)
+        self._bindings = dict(saved)
+        for stmt in node.orelse:
+            self.visit(stmt)
+        else_bindings = dict(self._bindings)
+        # Keep only bindings that agree across branches (or were unchanged)
+        merged: Dict[str, float] = {}
+        for k in set(body_bindings) & set(else_bindings):
+            if body_bindings[k] == else_bindings[k]:
+                merged[k] = body_bindings[k]
+        for k, v in saved.items():
+            if k not in body_bindings and k not in else_bindings:
+                merged[k] = v
+        self._bindings = merged
+        self._in_branch -= 1
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
+        val, _ = self._eval_expr(node)
+        if val is not None:
+            self.all_literals.add(val)
+            self.all_literals.add(abs(val))
             return
         self.generic_visit(node)
 
@@ -101,64 +358,62 @@ class _LiteralCollector(ast.NodeVisitor):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
             return
         self.all_literals.add(float(node.value))
-        if self._call_stack:
-            call_name, kw = self._call_stack[-1]
-            if call_name in _DIMENSIONAL_CALLS and kw not in _NONDIM_KW:
-                self.literals.append((float(node.value), call_name, kw))
 
-    def visit_Name(self, node: ast.Name) -> None:
-        # Resolve a name passed into a dimensional call to its literal binding,
-        # e.g. `r = 5; result = circle(r)` must ground the radius 5.
-        value = self._bindings.get(node.id)
-        if value is None:
-            return
-        self.all_literals.add(value)
-        if self._call_stack:
-            call_name, kw = self._call_stack[-1]
-            if call_name in _DIMENSIONAL_CALLS and kw not in _NONDIM_KW:
-                self.literals.append((value, call_name, kw))
-
-    def _record_binding(self, target: ast.Name, value_node: ast.AST) -> None:
-        if isinstance(value_node, ast.Constant) and \
-                isinstance(value_node.value, (int, float)) and \
-                not isinstance(value_node.value, bool):
-            self._bindings[target.id] = float(value_node.value)
-        else:
-            # reassigned to an expression -> the old literal binding no longer
-            # describes this name
-            self._bindings.pop(target.id, None)
+    def _record_binding(self, target: ast.AST, value_node: Optional[ast.AST]) -> None:
+        if isinstance(target, ast.Name):
+            val, _ = self._eval_expr(value_node)
+            if val is not None:
+                self._bindings[target.id] = val
+                self.all_literals.add(val)
+            else:
+                self._bindings.pop(target.id, None)
+        elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(value_node, (ast.Tuple, ast.List)):
+            for t_elt, v_elt in zip(target.elts, value_node.elts):
+                self._record_binding(t_elt, v_elt)
 
     def visit_Assign(self, node: ast.Assign) -> None:
         self.visit(node.value)
         for t in node.targets:
-            if isinstance(t, ast.Name):
-                self._record_binding(t, node.value)
-            else:
-                self.visit(t)
+            self._record_binding(t, node.value)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self.visit(node.value)
+        if isinstance(node.target, ast.Name) and node.target.id in self._bindings:
+            cur = self._bindings[node.target.id]
+            rhs, _ = self._eval_expr(node.value)
+            if rhs is not None:
+                synth = ast.BinOp(left=ast.Constant(value=cur), op=node.op, right=ast.Constant(value=rhs))
+                val, _ = self._eval_expr(synth)
+                if val is not None:
+                    self._bindings[node.target.id] = val
+                    self.all_literals.add(val)
+                    return
+            self._bindings.pop(node.target.id, None)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         if node.value is not None:
             self.visit(node.value)
-        if isinstance(node.target, ast.Name):
-            self._record_binding(node.target, node.value)
+        self._record_binding(node.target, node.value)
 
     def visit_Call(self, node: ast.Call) -> None:
         name = self._call_name(node.func)
-        # positional args
-        self._call_stack.append((name, ""))
+        is_dim = name in _DIMENSIONAL_CALLS
+        # Walk chained receiver first so definitions execute in chain order
+        if isinstance(node.func, ast.Attribute):
+            self.visit(node.func.value)
+        # Positional args
         for arg in node.args:
-            self.visit(arg)
-        self._call_stack.pop()
-        # keyword args
+            if is_dim:
+                self._record_dim_arg(arg, name, "")
+            else:
+                self.visit(arg)
+        # Keyword args
         for kw in node.keywords:
-            self._call_stack.append((name, kw.arg or ""))
-            self.visit(kw.value)
-            self._call_stack.pop()
-        # also walk chained receivers (cq.workplane(...).circle(...))
-        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call):
-            self.visit(node.func.value)
-        elif isinstance(node.func, ast.Attribute):
-            self.visit(node.func.value)
+            kw_name = kw.arg or ""
+            if is_dim and kw_name not in _NONDIM_KW:
+                self._record_dim_arg(kw.value, name, kw_name)
+            else:
+                self.visit(kw.value)
 
     @staticmethod
     def _call_name(func: ast.AST) -> str:
@@ -171,17 +426,40 @@ class _LiteralCollector(ast.NodeVisitor):
 
 def extract_code_literals(code: str) -> Dict[str, Any]:
     """Parse CadQuery source (without executing it) and pull dimensional
-    numeric literals plus the call contexts they appear in."""
+    numeric values (including data-flow resolved expressions) plus coverage
+    and uncertainty telemetry."""
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
-        return {"parse_error": str(e), "literals": [], "all_literals": set()}
+        return {
+            "parse_error": str(e),
+            "literals": [],
+            "all_literals": set(),
+            "telemetry": {
+                "total_dim_args": 0,
+                "resolved_literal": 0,
+                "resolved_dataflow": 0,
+                "unresolved_uncertain": 0,
+                "coverage_rate": 0.0,
+                "unresolved_by_cause": {},
+                "has_loops": False,
+                "has_conditionals": False,
+                "has_helpers": False,
+            },
+        }
     collector = _LiteralCollector()
     collector.visit(tree)
+    tel = collector.telemetry
+    tot = tel["total_dim_args"]
+    tel["coverage_rate"] = (
+        (tel["resolved_literal"] + tel["resolved_dataflow"]) / tot
+        if tot > 0 else 1.0
+    )
     return {
         "parse_error": None,
         "literals": collector.literals,
         "all_literals": collector.all_literals,
+        "telemetry": tel,
     }
 
 
@@ -208,6 +486,11 @@ def _spec_numeric_values(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     for f in iter_features(spec):
         for name, entry in f.get("parameters", {}).items():
+            # Skip boolean flags (e.g., centered=True) since bool subclasses int in Python
+            if isinstance(entry, dict) and isinstance(entry.get("value"), bool):
+                continue
+            if isinstance(entry, bool):
+                continue
             v = _as_mm(entry)
             if v is not None:
                 out.append({
@@ -346,12 +629,18 @@ def verify_code_against_spec(spec: Dict[str, Any], code: str,
             seen.add(key)
             assumed_unique.append(a)
 
+    tel = parsed.get("telemetry", {})
+    has_unresolved = tel.get("unresolved_uncertain", 0) > 0
+    uncertain_verdict = bool(blocking and has_unresolved)
+
     return {
         "passed": not blocking,
         "issues": issues,
         "assumed_to_reclarify": assumed_unique,
         "checked_fields": len([f for f in numeric_fields
                                if f["source"] in CONFIRMED_SOURCES]),
+        "ast_telemetry": tel,
+        "uncertain_verdict": uncertain_verdict,
     }
 
 

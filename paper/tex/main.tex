@@ -54,7 +54,7 @@
 \begin{document}
 
 \title{Grounded Before Drawn: Provenance-Tracked Specifications and
-  Ground-Truth-Free Verification for Text-to-CAD System}
+  Ground-Truth-Free Verification for Text-to-CAD Systems}
 
 \begin{abstract}
 Proactive clarification has recently entered text-to-CAD pipelines: a
@@ -91,11 +91,12 @@ by $4.7\times$ to 3.06\% (fact-level $7.3\times$ to 1.62\%) and reduces mean Cha
 by 50.0\% and 60.6\% on conflicting prompts with one and two issues,
 respectively. Cascading
 ProCAD's fluent rewrite with compact
-\textsc{answer-confirmed} Spec Manager overrides (\emph{Three-Agent
+\emph{answer-confirmed} Spec Manager overrides (\emph{Three-Agent
 Cascade}) outperforms both standalone agents across all four ambiguity
 strata, reducing overall 2,469-sample mean CD by 41.8\% ($0.3465 \times
 10^{-3} \to 0.2017 \times 10^{-3}$; ambiguous $0.5319 \times 10^{-3}
-\to 0.2883 \times 10^{-3}$, 98.5\% within the good-geometry threshold).
+\to 0.2883 \times 10^{-3}$, 95\% paired bootstrap CI $[-0.467, -0.024]$,
+98.5\% within the good-geometry threshold).
 At deployment time, ground-truth-free blocking verdicts from our
 dual-channel verifier provide effective risk stratification---flagging
 64.9\% of geometric failures ($\text{CD} \ge 0.5 \times 10^{-3}$) at
@@ -122,6 +123,18 @@ ground-truth metrics remain an offline evaluation tool.
 
 \keywords{text-to-CAD, multi-agent systems, design specification, provenance,
 program verification, Clarifier--Coder pipelines}
+
+\begin{teaserfigure}
+  \centering
+  \includegraphics[width=\textwidth]{fig_teaser_cad.pdf}
+  \caption{Qualitative 3D CAD comparison across 10 challenging ambiguous
+  ProCAD parts (rows: Ground Truth, Qwen2.5-7B-Instruct, Gemini,
+  ProCAD-clarifier, and our provenance-tracked Spec Manager / Three-Agent
+  Cascade). Tracking parameter provenance and resolving conflicts
+  deterministically prevents erroneous prompt values from leaking into the
+  executed B-rep geometry.}
+  \label{fig:teaser}
+\end{teaserfigure}
 
 \maketitle
 
